@@ -22,12 +22,14 @@ from .recorder import Recorder
 
 class SessionRunner:
     def __init__(self, config: ProtocolConfig, base_dir: str, source_spec: dict,
-                 ledger_path: str | None, lead_seconds: float = 3.0):
+                 ledger_path: str | None, lead_seconds: float = 3.0,
+                 play: bool = False):
         self.config = config
         self.base_dir = base_dir
         self.source_spec = dict(source_spec)
         self.ledger_path = ledger_path
         self.lead_seconds = lead_seconds
+        self.play = play  # saved and analyzed like any session, but never counted
         self.session_id = None
         self.dir = None
         self.plan = []
@@ -38,13 +40,14 @@ class SessionRunner:
     # -- lifecycle -----------------------------------------------------
     def start(self) -> None:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        kind = self.config.session_type + ("_sham" if self.config.sham else "")
+        kind = self.config.session_type + ("_sham" if self.config.sham else "") + ("_play" if self.play else "")
         self.session_id = f"{stamp}_{kind}"
         self.dir = os.path.join(self.base_dir, self.session_id)
         os.makedirs(self.dir, exist_ok=False)
         self.meta = {
             "session_id": self.session_id,
             "status": "running",
+            "play": self.play,
             "started_wall": datetime.now().isoformat(timespec="seconds"),
             "config": self.config.to_dict(),
             "config_hash": self.config.config_hash(),

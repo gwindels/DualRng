@@ -194,6 +194,57 @@ def test_gui_quit_mid_session_still_saves(tmp_path, gui_env):
     assert rows[0]["status"].startswith("stopped")
 
 
+def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
+    base = tmp_path / "sessions"
+    play = tmp_path / "sessions-play"
+
+    def script(gui, click):
+        press(gui, click, "connection")
+        press(gui, click, "sham")
+        assert _wait(lambda: gui.sham)
+        press(gui, click, "play")               # play and control exclude each other
+        assert _wait(lambda: gui.play and not gui.sham)
+        press(gui, click, "start")
+        assert _wait(lambda: gui.mode == "session")
+        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        assert "play, not counted" in gui.summary and "sessions-play/" in gui.summary
+        gui.running = False
+
+    _run_gui(base, script)
+    d = only_session(play)
+    assert d.endswith("_play")
+    for f in ("results.json", "reads.bin", "session.png", "exploratory.json"):
+        assert os.path.exists(os.path.join(d, f)), f
+    assert os.listdir(base) == []                # nothing at all in the real record
+    assert os.path.exists(play / "play_ledger.csv")
+
+    # Finalizing it again by hand, even from inside the real folder, must not count it.
+    moved = base / os.path.basename(d)
+    os.rename(d, moved)
+    os.remove(moved / "results.json")
+    app = [sys.executable, os.path.join(ROOT, "app.py"), "--base-dir", str(base)]
+    subprocess.run(app + ["analyze", str(moved)], check=True, capture_output=True, timeout=120)
+    assert (moved / "results.json").exists()
+    assert ledger_rows(base) == []
+
+
+def test_play_does_not_change_the_protocol(tmp_path):
+    """Same blocks, statistic and config hash as a real session; reports stay apart."""
+    base = tmp_path / "sessions"
+    app = [sys.executable, os.path.join(ROOT, "app.py"), "--base-dir", str(base)]
+    for extra in ([], ["--play"]):
+        out = subprocess.run(app + ["run", "--type", "intention", *FAST, *extra],
+                             capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr
+    real = json.load(open(os.path.join(only_session(base), "meta.json")))
+    play = json.load(open(os.path.join(only_session(tmp_path / "sessions-play"), "meta.json")))
+    assert play["play"] and not real["play"]
+    assert play["config"] == real["config"] and play["config_hash"] == real["config_hash"]
+    assert len(ledger_rows(base)) == 1
+    out = subprocess.run(app + ["report", "--play"], capture_output=True, text=True, timeout=60).stdout
+    assert "PLAY" in out and "intention   play" in out
+
+
 def test_gui_intention_trace_display(tmp_path, gui_env):
     seen = {}
 

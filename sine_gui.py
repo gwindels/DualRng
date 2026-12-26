@@ -44,6 +44,7 @@ class SineGUI:
         pygame.display.set_caption("DualRng")
         self.font = load_font(24)
         self.big_font = load_font(44)
+        self.small_font = load_font(18)
         self.clock = pygame.time.Clock()
         self.fps = fps
         self.double_tap_ms = 300      # max gap between taps
@@ -57,6 +58,7 @@ class SineGUI:
         # Idle-screen selections
         self.session_type = "intention"
         self.sham = False
+        self.play = False             # for fun: saved separately, never counted
         self.feedback = "trace"       # display chosen for intention sessions
         self.buttons = {}
         self.plan_text = ""
@@ -273,33 +275,50 @@ class SineGUI:
             x = start_x + i * (2 * radius + spacing)
             pygame.draw.circle(self.screen, color, (x, y), radius)
 
-    def draw_button(self, label, center, selected=False):
-        text = self.font.render(label, True, self.theme.color("white"))
+    def draw_button(self, label, center, selected=False, font=None, pad=(60, 36)):
+        text = (font or self.font).render(label, True, self.theme.color("white"))
         rect = text.get_rect(center=center)
-        box = rect.inflate(60, 36)
+        box = rect.inflate(*pad)
         pygame.draw.rect(self.screen, self.theme.color("darkgray"), box)
         if selected:
             pygame.draw.rect(self.screen, self.theme.color("highlight"), box, 3)
         self.screen.blit(text, rect)
         return box
 
+    def draw_option_row(self, options, y, gap=14, pad=(36, 32)):
+        """A centered row of smaller buttons. options: [(name, label, selected)]."""
+        widths = [self.small_font.size(label)[0] + pad[0] for _, label, _ in options]
+        x = (self.width - sum(widths) - gap * (len(options) - 1)) // 2
+        boxes = {}
+        for (name, label, selected), w in zip(options, widths):
+            boxes[name] = self.draw_button(label, (x + w // 2, y), selected, self.small_font, pad)
+            x += w + gap
+        return boxes
+
     def draw_idle_screen(self):
         cx, cy = self.width // 2, self.height // 2
         gray = self.theme.color("gray")
         if self.summary:
             for i, line in enumerate(self.summary.split("\n")[:2]):
-                self.draw_text(line, gray, cx, cy - 195 + 28 * i, align="center")
+                self.draw_text(line, gray, cx, cy - 195 + 28 * i, align="center", font=self.small_font)
         buttons = {
             "intention": self.draw_button("Intention", (cx - 140, cy - 115), self.session_type == "intention"),
             "connection": self.draw_button("Connection", (cx + 140, cy - 115), self.session_type == "connection"),
-            "sham": self.draw_button("Sham: on" if self.sham else "Sham: off",
-                                     (cx - 140 if self.session_type == "intention" else cx, cy - 45), self.sham),
         }
+        options = [("sham", "Control (no one present)", self.sham), ("play", "Play (not counted)", self.play)]
         if self.session_type == "intention":
-            buttons["display"] = self.draw_button(f"Display: {self.feedback}", (cx + 140, cy - 45))
-        self.draw_text(self.plan_text, gray, cx, cy + 10, align="center")
-        buttons["start"] = self.draw_button("Start Session", (cx, cy + 70))
-        buttons["quit"] = self.draw_button("Quit", (cx, cy + 160))
+            options.append(("display", f"Display: {self.feedback}", False))
+        buttons.update(self.draw_option_row(options, cy - 45))
+        self.draw_text(self.plan_text, gray, cx, cy + 4, align="center", font=self.small_font)
+        if self.play:
+            note, color = "PLAY: results are saved, but not counted", self.theme.color("lightamber")
+        elif self.sham:
+            note, color = "CONTROL: leave the room once it starts", gray
+        else:
+            note, color = "This session counts toward your results", gray
+        self.draw_text(note, color, cx, cy + 28, align="center", font=self.small_font)
+        buttons["start"] = self.draw_button("Start Session", (cx, cy + 85))
+        buttons["quit"] = self.draw_button("Quit", (cx, cy + 170))
         self.buttons = buttons
         return buttons
 
@@ -319,6 +338,9 @@ class SineGUI:
         if self.cue:
             self.draw_text(self.cue, cue_color, 14, 10, "topleft", font=self.big_font)
         self.draw_text(self.progress, self.theme.color("gray"), self.width - 10, 10, "topright")
+        if self.play:
+            self.draw_text("PLAY - not counted", self.theme.color("lightamber"), self.width - 10, 42, "topright",
+                           font=self.small_font)
         if self.feedback_text:
             self.draw_text(self.feedback_text, self.theme.color("gray"), self.width - 10, self.height - 10,
                            "bottomright")
@@ -378,11 +400,15 @@ class SineGUI:
                                 self.session_type = "connection"
                             elif buttons["sham"].collidepoint(event.pos):
                                 self.sham = not self.sham
+                                self.play = False
+                            elif buttons["play"].collidepoint(event.pos):
+                                self.play = not self.play
+                                self.sham = False
                             elif "display" in buttons and buttons["display"].collidepoint(event.pos):
                                 self.feedback = "wave" if self.feedback == "trace" else "trace"
                             elif buttons["start"].collidepoint(event.pos) and self.controller:
                                 self.reset()
-                                self.controller.start(self.session_type, self.sham, self.chosen_feedback())
+                                self.controller.start(self.session_type, self.sham, self.chosen_feedback(), self.play)
                             elif buttons["quit"].collidepoint(event.pos):
                                 self.running = False
                             if self.controller:

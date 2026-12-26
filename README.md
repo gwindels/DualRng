@@ -28,7 +28,15 @@ python app.py --gui --block-seconds 20 --blocks-per-label 10
 python app.py --gui --source sim            # no hardware needed
 ```
 
-On the idle screen, choose **Intention** or **Connection** and turn **Sham** on or off. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+On the idle screen, choose **Intention** or **Connection** and, if you want, one of the two modes below. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+
+| Mode | Use it when | Where it goes |
+|---|---|---|
+| Neither (default) | You're taking part and it counts | `sessions/`, in the real totals |
+| **Control (no one present)** | Nobody is taking part (a sham session, see below) | `sessions/`, in the separate sham totals |
+| **Play (not counted)** | You're taking part just for fun | `sessions-play/`, never in the real totals |
+
+The two modes can't be combined, and the mode can't be changed once a session has started.
 
 During a session:
 
@@ -41,7 +49,7 @@ During a session:
 | Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
 
-A sham session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
+A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
 #### Displays
 
@@ -66,6 +74,7 @@ Double-tap the screen to leave fullscreen, and press Escape to quit. **However t
 ```bash
 python app.py run --type intention
 python app.py run --type connection --sham
+python app.py run --type intention --play    # for fun: saved, but not counted
 python app.py run --type intention --source sim --sim-delta 0.0005   # simulated, with an injected effect
 ```
 
@@ -75,6 +84,7 @@ Cues print in the terminal as each block starts. Ctrl-C stops the session early,
 
 ```bash
 python app.py report                    # combined results from the ledger
+python app.py report --play             # the same table for play sessions only
 python app.py report --complete-only    # leave out sessions that were stopped or interrupted
 python app.py analyze --pending         # analyze sessions left without results (e.g. after a crash)
 python app.py scan sessions/<id>        # EXPLORATORY scan of one session
@@ -109,7 +119,15 @@ When a session starts, files are written in this order:
 
 The analysis assigns each read to a block by comparing the read's timestamps with the schedule. A read counts only if it falls entirely inside a block, and only blocks that ran to completion are used.
 
+### Play sessions
+
+A play session is a full session: the same blocks, statistic, raw data, `results.json`, exploratory scan and chart. Only the bookkeeping differs. It is saved in `sessions-play/` with its own `play_ledger.csv`, and `meta.json` marks it as play before any data arrives. A session marked as play never enters the real ledger, even if its folder is moved into `sessions/` and analyzed again. With `--base-dir DIR`, play sessions go in `DIR-play`.
+
+Decide before you start. A play session that goes well stays a play session.
+
 ### Sham sessions
+
+In the GUI these are called **Control (no one present)**.
 
 A sham session runs the same kind of schedule with the same files and the same analysis, but shows no cues and gives no feedback. Run sham sessions unattended, interleaved with real ones (for example a sham after every real session, or overnight). Their combined result is the control: it shows what the full pipeline produces when nobody is trying.
 
@@ -201,6 +219,7 @@ sessions/
     results.json             confirmatory result
     exploratory.json         scan result (EXPLORATORY)
     session.png              per-block chart + exploratory trace
+sessions-play/               play sessions: same files, plus play_ledger.csv (not committed to git)
 ```
 
 `reads.bin` starts with a 16-byte header. Each read then adds one fixed-size record per generator: the monotonic start and end time, a sequence number shared by the two generators of a read, the generator number, n, the count of ones, and the n LSBs packed into bytes.
