@@ -110,8 +110,6 @@ class Controller:
         self.worker = None
         self._last_poll = 0.0
         self._last_index = None
-        if getattr(args, "feedback", None):
-            gui.feedback = args.feedback
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
 
     def selection_changed(self, session_type, sham, feedback=""):
@@ -129,7 +127,7 @@ class Controller:
         self.gui.display = "wave" if sham else cfg.feedback
 
         def job():
-            shown = as_text(instructions(session_type, sham, self.gui.display, self.gui.minutes))
+            shown = as_text(instructions(session_type, sham, self.gui.minutes))
             runner = make_runner(self.args, cfg, play, shown)
             try:
                 runner.start()
@@ -402,8 +400,6 @@ def main(argv=None):
     p = sub.add_parser("gui", help="fullscreen GUI")
     add_session_args(p)
     p.add_argument("--windowed", action="store_true")
-    p.add_argument("--feedback", choices=("trace", "wave"),
-                   help="initial display for intention sessions (default trace; changeable on screen)")
     p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("run", help="headless session")

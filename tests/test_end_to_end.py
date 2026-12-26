@@ -206,6 +206,10 @@ def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
         assert _wait(lambda: gui.sham)
         press(gui, click, "play")               # play and control exclude each other
         assert _wait(lambda: gui.play and not gui.sham)
+        press(gui, click, "real")               # back to a session that counts
+        assert _wait(lambda: not gui.play and not gui.sham)
+        press(gui, click, "play")
+        assert _wait(lambda: gui.play)
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
@@ -270,7 +274,7 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
 
     _run_gui(tmp_path, script)
     meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
-    assert "AIM HIGH: Use your intention to move the line up." in meta["instructions"]
+    assert "use your intention to move the line up or down" in meta["instructions"]
     assert meta["instructions"].endswith("Takes about 1 minute.")
     shown = {c for c, _ in cues}
     assert shown <= {"AIM HIGH", "AIM LOW", "REST", "GET READY: AIM HIGH", "GET READY: AIM LOW"}
@@ -282,11 +286,7 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
     seen = {}
 
     def script(gui, click):
-        assert gui.session_type == "intention" and gui.feedback == "trace"
-        press(gui, click, "display")             # trace -> wave
-        assert _wait(lambda: gui.feedback == "wave")
-        press(gui, click, "display")             # wave -> trace
-        assert _wait(lambda: gui.feedback == "trace")
+        assert gui.session_type == "intention" and "display" not in gui.buttons
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")

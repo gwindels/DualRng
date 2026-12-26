@@ -28,15 +28,15 @@ python app.py --gui --block-seconds 20 --blocks-per-label 10
 python app.py --gui --source sim            # no hardware needed
 ```
 
-On the idle screen, choose **Intention** or **Connection** and, if you want, one of the two modes below. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. A short instruction screen says what to do and how to read the display. Tap **Okay** to begin or **Back** to change your mind. Nothing is recorded until you tap Okay. The exact text shown is saved in the session's `meta.json` (`instructions`). The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+On the idle screen, choose **Intention** or **Connection** and one of the three modes below. Then tap **Start Session**. A short instruction screen says what to do. Tap **Okay** to begin or **Back** to change your mind. Nothing is recorded until you tap Okay. The exact text shown is saved in the session's `meta.json` (`instructions`). The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
 
 | Mode | Use it when | Where it goes |
 |---|---|---|
-| Neither (default) | You're taking part and it counts | `sessions/`, in the real totals |
+| **Real session** (default) | You're taking part and it counts | `sessions/`, in the real totals |
 | **Control (no one present)** | Nobody is taking part (a sham session, see below) | `sessions/`, in the separate sham totals |
 | **Play (not counted)** | You're taking part just for fun | `sessions-play/`, never in the real totals |
 
-The two modes can't be combined, and the mode can't be changed once a session has started.
+Exactly one mode is always selected, and it can't be changed once a session has started.
 
 During a session:
 
@@ -53,7 +53,7 @@ A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wav
 
 #### Displays
 
-**Trace (intention, default).** During each AIM HIGH or AIM LOW block, a line starts at the left edge as the block begins and reaches the right edge as it ends.
+**Trace (intention).** During each AIM HIGH or AIM LOW block, a line starts at the left edge as the block begins and reaches the right edge as it ends.
 
 - **What the line shows:** it is the block's *cumulative deviation*. Each read moves it up if that read had more 1s than the generators' usual lean (estimated from REST blocks), and down if fewer. Up always means more 1s.
 - **The arrow** on the right shows the aim: up for AIM HIGH, down for AIM LOW.
@@ -63,7 +63,7 @@ A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wav
 
 This is the classic display for RNG intention work, the same idea as the Global Consciousness Project's cumulative deviation graphs.
 
-**Wave (connection, and optional for intention).** This is the original sine-wave visual. It grows calmer and brighter as the current block's measure moves the intended way. It suits group and connection sessions, where the goal is coherence rather than a direction.
+**Wave (connection).** This is the original sine-wave visual. It grows calmer, flatter and brighter as the current block's measure rises. It suits connection sessions, where the goal is coherence rather than a direction. Intention sessions always use the trace, because a wave has no up or down to aim at.
 
 The display is part of the protocol. It is saved in `meta.json` and the ledger (`feedback` column: `trace`, `wave`, `text` for headless runs, `none` for sham), and it changes the config hash. The report shows results by display whenever more than one display has been used, so sessions run differently are never pooled unknowingly.
 
