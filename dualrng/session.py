@@ -23,13 +23,14 @@ from .recorder import Recorder
 class SessionRunner:
     def __init__(self, config: ProtocolConfig, base_dir: str, source_spec: dict,
                  ledger_path: str | None, lead_seconds: float = 3.0,
-                 play: bool = False):
+                 play: bool = False, instructions: str | None = None):
         self.config = config
         self.base_dir = base_dir
         self.source_spec = dict(source_spec)
         self.ledger_path = ledger_path
         self.lead_seconds = lead_seconds
         self.play = play  # saved and analyzed like any session, but never counted
+        self.instructions = instructions  # text shown to the participant, if any
         self.session_id = None
         self.dir = None
         self.plan = []
@@ -48,6 +49,7 @@ class SessionRunner:
             "session_id": self.session_id,
             "status": "running",
             "play": self.play,
+            "instructions": self.instructions,
             "started_wall": datetime.now().isoformat(timespec="seconds"),
             "config": self.config.to_dict(),
             "config_hash": self.config.config_hash(),

@@ -30,6 +30,7 @@ sys.path.insert(0, ROOT)
 from dualrng.analysis import (condition_text, finalize_pending, finalize_session, play_ledger_path,  # noqa: E402
                               read_json, summarize)
 from dualrng import clock  # noqa: E402
+from dualrng.instructions import as_text, instructions  # noqa: E402
 from dualrng.live import LiveFeedback  # noqa: E402
 from dualrng.protocol import ProtocolConfig  # noqa: E402
 from dualrng.session import SessionRunner  # noqa: E402
@@ -41,11 +42,12 @@ def ledger_path(args) -> str:
     return os.path.join(args.base_dir, "ledger.csv")
 
 
-def make_runner(args, cfg: ProtocolConfig, play: bool) -> SessionRunner:
+def make_runner(args, cfg: ProtocolConfig, play: bool, shown: str | None = None) -> SessionRunner:
     """Play sessions get their own folder and ledger, so they can't reach the real totals."""
     if play:
-        return SessionRunner(cfg, args.play_dir, source_spec(args), play_ledger_path(args.play_dir), play=True)
-    return SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args))
+        return SessionRunner(cfg, args.play_dir, source_spec(args), play_ledger_path(args.play_dir),
+                             play=True, instructions=shown)
+    return SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args), instructions=shown)
 
 
 def finalize_all_pending(args) -> list:
@@ -117,6 +119,7 @@ class Controller:
         self.gui.plan_text = (f"{cfg.n_blocks} blocks x {cfg.block_seconds:g} s  "
                               f"({' / '.join(cfg.labels)})  ~{cfg.duration_seconds / 60:.0f} min"
                               + ("  no cues" if sham else ""))
+        self.gui.minutes = max(1, round(cfg.duration_seconds / 60))
 
     def start(self, session_type, sham, feedback="", play=False):
         if self.worker and self.worker.is_alive():
@@ -126,7 +129,8 @@ class Controller:
         self.gui.display = "wave" if sham else cfg.feedback
 
         def job():
-            runner = make_runner(self.args, cfg, play)
+            shown = as_text(instructions(session_type, sham, self.gui.display, self.gui.minutes))
+            runner = make_runner(self.args, cfg, play, shown)
             try:
                 runner.start()
             except Exception as e:
@@ -176,10 +180,12 @@ class Controller:
         if sham:
             g.cue, g.cue_dim, g.feedback_text, g.coherence = "CONTROL", True, "", 0.0
         elif st["phase"] == "gap":
-            g.cue, g.cue_dim, g.feedback_text, g.coherence = f"Next: {st['cue']}", True, "", 0.0
+            # Going into REST there is nothing to get ready for, so rest starts right away.
+            g.cue = st["cue"] if st["label"] == "REST" else f"GET READY: {st['cue']}"
+            g.cue_dim, g.feedback_text, g.coherence = True, "", 0.0
         else:
             self._last_index = idx
-            g.cue, g.cue_dim = st["cue"], False
+            g.cue, g.cue_dim = st["cue"], st["label"] == "REST"
             v = self._block_value(idx)
             raw = self.live.block_z(idx)
             g.feedback_text = "" if raw is None else f"z {raw:+.2f}"

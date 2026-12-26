@@ -159,6 +159,7 @@ def test_gui_stop_button_saves_session(tmp_path, gui_env):
     def script(gui, click):
         press(gui, click, "connection")
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         time.sleep(3.0)
         assert gui.display == "wave"
@@ -181,6 +182,7 @@ def test_gui_quit_mid_session_still_saves(tmp_path, gui_env):
     def script(gui, click):
         press(gui, click, "sham")
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         time.sleep(2.5)
         import pygame
@@ -205,6 +207,7 @@ def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
         press(gui, click, "play")               # play and control exclude each other
         assert _wait(lambda: gui.play and not gui.sham)
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         assert _wait(lambda: gui.mode == "idle", timeout=60)
         assert "play, not counted" in gui.summary and "sessions-play/" in gui.summary
@@ -245,6 +248,36 @@ def test_play_does_not_change_the_protocol(tmp_path):
     assert "PLAY" in out and "intention   play" in out
 
 
+def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
+    cues = []
+
+    def script(gui, click):
+        press(gui, click, "start")
+        assert _wait(lambda: gui.mode == "instructions")
+        time.sleep(1)
+        assert os.listdir(tmp_path) == []        # no session exists yet
+        press(gui, click, "back")
+        assert _wait(lambda: gui.mode == "idle")
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "session")
+        while gui.mode == "session":
+            if gui.cue and (not cues or cues[-1] != (gui.cue, gui.cue_dim)):
+                cues.append((gui.cue, gui.cue_dim))
+            time.sleep(0.02)
+        assert _wait(lambda: gui.mode == "idle")
+        gui.running = False
+
+    _run_gui(tmp_path, script)
+    meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
+    assert "AIM HIGH: Use your intention to move the line up." in meta["instructions"]
+    assert meta["instructions"].endswith("Takes about 1 minute.")
+    shown = {c for c, _ in cues}
+    assert shown <= {"AIM HIGH", "AIM LOW", "REST", "GET READY: AIM HIGH", "GET READY: AIM LOW"}
+    assert "REST" in shown and any(c.startswith("GET READY") for c in shown)
+    assert ("REST", False) not in cues           # rest is always quiet, never lit up
+
+
 def test_gui_intention_trace_display(tmp_path, gui_env):
     seen = {}
 
@@ -255,6 +288,7 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
         press(gui, click, "display")             # wave -> trace
         assert _wait(lambda: gui.feedback == "trace")
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         assert gui.display == "trace"
         # Wait until an aimed block has drawn a trace

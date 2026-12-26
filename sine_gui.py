@@ -6,6 +6,7 @@ import numpy as np
 import pygame
 
 from color_theme import ColorTheme
+from dualrng.instructions import instructions
 
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
@@ -22,13 +23,13 @@ class SineGUI:
     The GUI only draws and collects taps. A controller (see app.py) owns the
     session and sets the fields below each frame through tick():
 
-        mode         "idle" | "starting" | "session" | "finishing"
+        mode         "idle" | "instructions" | "starting" | "session" | "finishing"
         cue          large text top-left (e.g. "AIM HIGH"), "" for none
         display      "wave" or "trace"
         trace        cumulative deviation of the current block (trace display), or None
         aim          +1 (AIM HIGH), -1 (AIM LOW), 0 (no target)
         block_frac   how far through the current block we are, 0..1
-        cue_dim      draw the cue in gray (between blocks / sham)
+        cue_dim      draw the cue in gray (between blocks / REST / sham)
         progress     text top-right (e.g. "Block 3/24")
         feedback_text  text bottom-right (e.g. "z +1.20")
         coherence    0..1, drives the wave
@@ -62,6 +63,7 @@ class SineGUI:
         self.feedback = "trace"       # display chosen for intention sessions
         self.buttons = {}
         self.plan_text = ""
+        self.minutes = 0              # session length, set by the controller
         self.summary = ""
 
         # Session display state (set by the controller)
@@ -322,6 +324,32 @@ class SineGUI:
         self.buttons = buttons
         return buttons
 
+    def draw_instructions(self):
+        """What to do in this session. Nothing is recorded until Okay is tapped."""
+        self.screen.fill(self.theme.color("background"))
+        info = instructions(self.session_type, self.sham, self.chosen_feedback(), self.minutes)
+        cx, cy = self.width // 2, self.height // 2
+        gray, white = self.theme.color("gray"), self.theme.color("white")
+        self.draw_text(info["title"], white, cx, cy - 190, align="center", font=self.big_font)
+        cue_w = max(self.font.size(cue)[0] for cue, _ in info["steps"])
+        text_w = max(self.small_font.size(text)[0] for _, text in info["steps"])
+        left = cx - (cue_w + 24 + text_w) // 2
+        y = cy - 105
+        for cue, text in info["steps"]:
+            self.draw_text(cue, self.theme.color("highlight"), left, y - self.font.get_height() // 2)
+            self.draw_text(text, white, left + cue_w + 24, y - self.small_font.get_height() // 2,
+                           font=self.small_font)
+            y += 48
+        self.draw_text(info["note"], gray, cx, y + 10, align="center", font=self.small_font)
+        if info["duration"]:
+            self.draw_text(info["duration"], gray, cx, y + 36, align="center", font=self.small_font)
+        if self.play:
+            self.draw_text("PLAY - not counted", self.theme.color("lightamber"), cx, y + 62, align="center",
+                           font=self.small_font)
+        self.buttons = {"back": self.draw_button("Back", (cx - 110, cy + 165)),
+                        "okay": self.draw_button("Okay", (cx + 110, cy + 165), selected=True)}
+        return self.buttons
+
     def draw_message(self, text):
         self.screen.fill(self.theme.color("background"))
         self.draw_text(text, self.theme.color("gray"), self.width // 2, self.height // 2, align="center")
@@ -407,13 +435,26 @@ class SineGUI:
                             elif "display" in buttons and buttons["display"].collidepoint(event.pos):
                                 self.feedback = "wave" if self.feedback == "trace" else "trace"
                             elif buttons["start"].collidepoint(event.pos) and self.controller:
-                                self.reset()
-                                self.controller.start(self.session_type, self.sham, self.chosen_feedback(), self.play)
+                                self.mode = "instructions"
+                                break
                             elif buttons["quit"].collidepoint(event.pos):
                                 self.running = False
                             if self.controller:
                                 self.controller.selection_changed(self.session_type, self.sham,
                                                                   self.chosen_feedback())
+                elif self.mode == "instructions":
+                    buttons = self.draw_instructions()
+                    for event in pygame.event.get():
+                        if self._handle_common(event):
+                            continue
+                        if event.type == pygame.MOUSEBUTTONDOWN:
+                            if buttons["okay"].collidepoint(event.pos):
+                                self.reset()
+                                self.controller.start(self.session_type, self.sham, self.chosen_feedback(), self.play)
+                                break
+                            if buttons["back"].collidepoint(event.pos):
+                                self.mode = "idle"
+                                break
                 elif self.mode == "session":
                     stop_rect = self.draw_session()
                     for event in pygame.event.get():

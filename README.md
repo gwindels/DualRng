@@ -28,7 +28,7 @@ python app.py --gui --block-seconds 20 --blocks-per-label 10
 python app.py --gui --source sim            # no hardware needed
 ```
 
-On the idle screen, choose **Intention** or **Connection** and, if you want, one of the two modes below. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+On the idle screen, choose **Intention** or **Connection** and, if you want, one of the two modes below. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. A short instruction screen says what to do and how to read the display. Tap **Okay** to begin or **Back** to change your mind. Nothing is recorded until you tap Okay. The exact text shown is saved in the session's `meta.json` (`instructions`). The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
 
 | Mode | Use it when | Where it goes |
 |---|---|---|
@@ -42,7 +42,7 @@ During a session:
 
 | Where | What |
 |---|---|
-| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. Between blocks it shows the next cue, dimmed. |
+| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. For 3 seconds before each active block it shows **GET READY** with the coming cue. REST is dimmed and gives no warning or countdown, so there is nothing to watch for. |
 | Top right | Block progress (`Block 5/24`) |
 | Middle | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
@@ -107,7 +107,7 @@ A session is a series of blocks. Each block is preceded by a short gap.
 | Intention | AIM HIGH, AIM LOW, REST | 8 of each = 24 blocks x 30 s, ~13 min |
 | Connection | CONNECT, REST | 12 of each = 24 blocks x 30 s, ~13 min |
 
-Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before each block shows the next cue, so the person can get ready, and no data from the gap is analyzed.
+Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block tells the person to get ready, a gap before REST already shows REST, and no data from the gap is analyzed.
 
 ### What is fixed before the session starts
 
