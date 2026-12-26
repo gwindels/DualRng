@@ -147,12 +147,13 @@ def by_feedback(rows: list, complete_only: bool = False) -> list:
     return out
 
 
-def format_report(path: str, complete_only: bool = False) -> str:
+def format_report(path: str, complete_only: bool = False, play: bool = False) -> str:
     rows = read_ledger(path)
     if not rows:
         return f"No sessions in {path}."
     groups = combine(rows, complete_only)
-    lines = [f"Confirmatory report: {path}",
+    title = "PLAY sessions, for fun only (not part of the real results)" if play else "Confirmatory report"
+    lines = [f"{title}: {path}",
              "Each session contributes one z (normal equivalent of its permutation p).",
              "Sessions are combined with Stouffer's method: Z = sum(z) / sqrt(k).",
              ""]
@@ -161,10 +162,11 @@ def format_report(path: str, complete_only: bool = False) -> str:
     for g in groups:
         if not g["sessions"]:
             continue
+        cond = "play" if play else g["condition"]
         nv = "" if math.isnan(g["secondary_z"]) else f"{g['secondary_z']:9.3f}"
         z = "" if not g["with_result"] else f"{g['stouffer_z']:11.3f}"
         p = "" if not g["with_result"] else f"{g['p']:9.4f}"
-        lines.append(f"{g['session_type']:<11} {g['condition']:<5} {g['with_result']:>4} "
+        lines.append(f"{g['session_type']:<11} {cond:<5} {g['with_result']:>4} "
                      f"{g['incomplete']:>7} {z:>11} {p:>9} {g['tail']:<10} {nv:>9} {g['bits']:>12.3g}")
     fb = by_feedback(rows, complete_only)
     if fb:
@@ -172,13 +174,15 @@ def format_report(path: str, complete_only: bool = False) -> str:
         for g in fb:
             z = f"{g['stouffer_z']:+.3f}" if g["k"] else "   n/a"
             p = f"{g['p']:.4f}" if g["k"] else "n/a"
-            lines.append(f"  {g['session_type']:<11} {g['condition']:<5} {g['feedback']:<10} k {g['k']:>3}  Z {z}  p {p}")
+            lines.append(f"  {g['session_type']:<11} {'play' if play else g['condition']:<5} {g['feedback']:<10} k {g['k']:>3}  Z {z}  p {p}")
     diffs = real_vs_sham(groups)
     if diffs:
         lines += ["", "Real vs sham (difference in mean session z):"]
         for d in diffs:
             lines.append(f"  {d['session_type']:<11} real {d['mean_z_real']:+.3f}  sham {d['mean_z_sham']:+.3f}  "
                          f"z_diff {d['z_difference']:+.3f}  p {d['p']:.4f} ({DEFAULT_TAIL[d['session_type']]})")
-    lines += ["", "Sham sessions run the same schedule with no cues; their combined Z should look like chance.",
-              "incompl = sessions stopped early or interrupted (included unless --complete-only)."]
+    lines.append("")
+    if not play:
+        lines.append("Sham sessions run the same schedule with no cues; their combined Z should look like chance.")
+    lines += ["incompl = sessions stopped early or interrupted (included unless --complete-only)."]
     return "\n".join(lines)

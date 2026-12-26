@@ -99,7 +99,7 @@ def gui_env(monkeypatch):
     yield
 
 
-def _run_gui(tmp_path, script):
+def _run_gui(tmp_path, script, control_delay=("0", "0")):
     """Run the real GUI loop in this thread while `script(gui, click)` drives it from another."""
     import importlib
 
@@ -107,7 +107,7 @@ def _run_gui(tmp_path, script):
     app = importlib.import_module("app")
     from sine_gui import SineGUI
 
-    parser_args = ["--base-dir", str(tmp_path), "gui", "--windowed", *FAST]
+    parser_args = ["--base-dir", str(tmp_path), "gui", "--windowed", "--control-delay", *control_delay, *FAST]
     args = _parse(app, parser_args)
     gui = SineGUI(fullscreen=False)
     gui.controller = app.Controller(gui, args)
@@ -159,6 +159,7 @@ def test_gui_stop_button_saves_session(tmp_path, gui_env):
     def script(gui, click):
         press(gui, click, "connection")
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         time.sleep(3.0)
         assert gui.display == "wave"
@@ -181,6 +182,7 @@ def test_gui_quit_mid_session_still_saves(tmp_path, gui_env):
     def script(gui, click):
         press(gui, click, "sham")
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         time.sleep(2.5)
         import pygame
@@ -194,16 +196,125 @@ def test_gui_quit_mid_session_still_saves(tmp_path, gui_env):
     assert rows[0]["status"].startswith("stopped")
 
 
+def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
+    base = tmp_path / "sessions"
+    play = tmp_path / "sessions-play"
+
+    def script(gui, click):
+        press(gui, click, "connection")
+        press(gui, click, "sham")
+        assert _wait(lambda: gui.sham)
+        press(gui, click, "play")               # play and control exclude each other
+        assert _wait(lambda: gui.play and not gui.sham)
+        press(gui, click, "real")               # back to a session that counts
+        assert _wait(lambda: not gui.play and not gui.sham)
+        press(gui, click, "play")
+        assert _wait(lambda: gui.play)
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "session")
+        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        assert "play, not counted" in gui.summary and "sessions-play/" in gui.summary
+        gui.running = False
+
+    _run_gui(base, script)
+    d = only_session(play)
+    assert d.endswith("_play")
+    for f in ("results.json", "reads.bin", "session.png", "exploratory.json"):
+        assert os.path.exists(os.path.join(d, f)), f
+    assert os.listdir(base) == []                # nothing at all in the real record
+    assert os.path.exists(play / "play_ledger.csv")
+
+    # Finalizing it again by hand, even from inside the real folder, must not count it.
+    moved = base / os.path.basename(d)
+    os.rename(d, moved)
+    os.remove(moved / "results.json")
+    app = [sys.executable, os.path.join(ROOT, "app.py"), "--base-dir", str(base)]
+    subprocess.run(app + ["analyze", str(moved)], check=True, capture_output=True, timeout=120)
+    assert (moved / "results.json").exists()
+    assert ledger_rows(base) == []
+
+
+def test_play_does_not_change_the_protocol(tmp_path):
+    """Same blocks, statistic and config hash as a real session; reports stay apart."""
+    base = tmp_path / "sessions"
+    app = [sys.executable, os.path.join(ROOT, "app.py"), "--base-dir", str(base)]
+    for extra in ([], ["--play"]):
+        out = subprocess.run(app + ["run", "--type", "intention", *FAST, *extra],
+                             capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr
+    real = json.load(open(os.path.join(only_session(base), "meta.json")))
+    play = json.load(open(os.path.join(only_session(tmp_path / "sessions-play"), "meta.json")))
+    assert play["play"] and not real["play"]
+    assert play["config"] == real["config"] and play["config_hash"] == real["config_hash"]
+    assert len(ledger_rows(base)) == 1
+    out = subprocess.run(app + ["report", "--play"], capture_output=True, text=True, timeout=60).stdout
+    assert "PLAY" in out and "intention   play" in out
+
+
+def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
+    cues = []
+
+    def script(gui, click):
+        press(gui, click, "start")
+        assert _wait(lambda: gui.mode == "instructions")
+        time.sleep(1)
+        assert os.listdir(tmp_path) == []        # no session exists yet
+        press(gui, click, "back")
+        assert _wait(lambda: gui.mode == "idle")
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "session")
+        while gui.mode == "session":
+            if gui.cue and (not cues or cues[-1] != (gui.cue, gui.cue_dim)):
+                cues.append((gui.cue, gui.cue_dim))
+            time.sleep(0.02)
+        assert _wait(lambda: gui.mode == "idle")
+        gui.running = False
+
+    _run_gui(tmp_path, script)
+    meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
+    assert "use your intention to move the line up or down" in meta["instructions"]
+    assert meta["instructions"].endswith("Takes about 1 minute.")
+    shown = {c for c, _ in cues}
+    assert shown <= {"AIM HIGH", "AIM LOW", "REST", "GET READY: AIM HIGH", "GET READY: AIM LOW"}
+    assert "REST" in shown and any(c.startswith("GET READY") for c in shown)
+    assert ("REST", False) not in cues           # rest is always quiet, never lit up
+
+
+def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
+    def script(gui, click):
+        press(gui, click, "sham")
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "waiting")
+        press(gui, click, "cancel")              # changed my mind: nothing may be left behind
+        assert _wait(lambda: gui.mode == "idle")
+        assert os.listdir(tmp_path) == [] and "cancelled" in gui.summary
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "waiting")
+        time.sleep(1.5)
+        assert gui.mode == "waiting" and os.listdir(tmp_path) == []   # not recording yet
+        assert _wait(lambda: gui.mode == "session", timeout=10)        # starts with nobody touching it
+        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        gui.running = False
+
+    _run_gui(tmp_path, script, control_delay=("2", "3"))
+    meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
+    assert meta["status"] == "complete" and 2 <= meta["start_delay_s"] <= 3
+    assert "It starts by itself" in meta["instructions"]
+    rows = ledger_rows(tmp_path)
+    assert len(rows) == 1 and rows[0]["condition"] == "sham" and rows[0]["status"] == "complete"
+
+
 def test_gui_intention_trace_display(tmp_path, gui_env):
     seen = {}
 
     def script(gui, click):
-        assert gui.session_type == "intention" and gui.feedback == "trace"
-        press(gui, click, "display")             # trace -> wave
-        assert _wait(lambda: gui.feedback == "wave")
-        press(gui, click, "display")             # wave -> trace
-        assert _wait(lambda: gui.feedback == "trace")
+        assert gui.session_type == "intention" and "display" not in gui.buttons
         press(gui, click, "start")
+        press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         assert gui.display == "trace"
         # Wait until an aimed block has drawn a trace

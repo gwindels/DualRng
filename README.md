@@ -28,24 +28,34 @@ python app.py --gui --block-seconds 20 --blocks-per-label 10
 python app.py --gui --source sim            # no hardware needed
 ```
 
-On the idle screen, choose **Intention** or **Connection** and turn **Sham** on or off. For intention, also pick the **Display**: `trace` (the default) or `wave`. Then tap **Start Session**. The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+On the idle screen, choose **Intention** or **Connection** and one of the three modes below. Then tap **Start Session**. A short instruction screen says what to do. Tap **Okay** to begin or **Back** to change your mind. Nothing is recorded until you tap Okay. The exact text shown is saved in the session's `meta.json` (`instructions`). The line under the buttons shows the block plan and the total duration. The summary at the top shows the result of the last session.
+
+| Mode | Use it when | Where it goes |
+|---|---|---|
+| **Real session** (default) | You're taking part and it counts | `sessions/`, in the real totals |
+| **Control (no one present)** | Nobody is taking part (a sham session, see below) | `sessions/`, in the separate sham totals |
+| **Play (not counted)** | You're taking part just for fun | `sessions-play/`, never in the real totals |
+
+Exactly one mode is always selected, and it can't be changed once a session has started.
+
+**A control session starts by itself.** After you tap Okay, it waits a random 10 to 20 minutes (drawn with `secrets`), so you can tap it on your way out and can't know the moment it begins. The screen shows no countdown. Nothing is recorded during the wait, and **Cancel** leaves no trace. The delay used is saved in `meta.json` (`start_delay_s`). Change the range with `--control-delay MIN MAX` (seconds; `0 0` starts at once). Headless `run --sham` starts immediately.
 
 During a session:
 
 | Where | What |
 |---|---|
-| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. Between blocks it shows the next cue, dimmed. |
+| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. For 3 seconds before each active block it shows **GET READY** with the coming cue. REST is dimmed and gives no warning or countdown, so there is nothing to watch for. |
 | Top right | Block progress (`Block 5/24`) |
 | Middle | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
 | Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
 
-A sham session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
+A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
 #### Displays
 
-**Trace (intention, default).** During each AIM HIGH or AIM LOW block, a line starts at the left edge as the block begins and reaches the right edge as it ends.
+**Trace (intention).** During each AIM HIGH or AIM LOW block, a line starts at the left edge as the block begins and reaches the right edge as it ends.
 
 - **What the line shows:** it is the block's *cumulative deviation*. Each read moves it up if that read had more 1s than the generators' usual lean (estimated from REST blocks), and down if fewer. Up always means more 1s.
 - **The arrow** on the right shows the aim: up for AIM HIGH, down for AIM LOW.
@@ -55,7 +65,7 @@ A sham session shows **CONTROL**, the block progress, and a dimmed wave that doe
 
 This is the classic display for RNG intention work, the same idea as the Global Consciousness Project's cumulative deviation graphs.
 
-**Wave (connection, and optional for intention).** This is the original sine-wave visual. It grows calmer and brighter as the current block's measure moves the intended way. It suits group and connection sessions, where the goal is coherence rather than a direction.
+**Wave (connection).** This is the original sine-wave visual. It grows calmer, flatter and brighter as the current block's measure rises. It suits connection sessions, where the goal is coherence rather than a direction. Intention sessions always use the trace, because a wave has no up or down to aim at.
 
 The display is part of the protocol. It is saved in `meta.json` and the ledger (`feedback` column: `trace`, `wave`, `text` for headless runs, `none` for sham), and it changes the config hash. The report shows results by display whenever more than one display has been used, so sessions run differently are never pooled unknowingly.
 
@@ -66,6 +76,7 @@ Double-tap the screen to leave fullscreen, and press Escape to quit. **However t
 ```bash
 python app.py run --type intention
 python app.py run --type connection --sham
+python app.py run --type intention --play    # for fun: saved, but not counted
 python app.py run --type intention --source sim --sim-delta 0.0005   # simulated, with an injected effect
 ```
 
@@ -75,6 +86,7 @@ Cues print in the terminal as each block starts. Ctrl-C stops the session early,
 
 ```bash
 python app.py report                    # combined results from the ledger
+python app.py report --play             # the same table for play sessions only
 python app.py report --complete-only    # leave out sessions that were stopped or interrupted
 python app.py analyze --pending         # analyze sessions left without results (e.g. after a crash)
 python app.py scan sessions/<id>        # EXPLORATORY scan of one session
@@ -97,7 +109,7 @@ A session is a series of blocks. Each block is preceded by a short gap.
 | Intention | AIM HIGH, AIM LOW, REST | 8 of each = 24 blocks x 30 s, ~13 min |
 | Connection | CONNECT, REST | 12 of each = 24 blocks x 30 s, ~13 min |
 
-Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before each block shows the next cue, so the person can get ready, and no data from the gap is analyzed.
+Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block tells the person to get ready, a gap before REST already shows REST, and no data from the gap is analyzed.
 
 ### What is fixed before the session starts
 
@@ -109,7 +121,15 @@ When a session starts, files are written in this order:
 
 The analysis assigns each read to a block by comparing the read's timestamps with the schedule. A read counts only if it falls entirely inside a block, and only blocks that ran to completion are used.
 
+### Play sessions
+
+A play session is a full session: the same blocks, statistic, raw data, `results.json`, exploratory scan and chart. Only the bookkeeping differs. It is saved in `sessions-play/` with its own `play_ledger.csv`, and `meta.json` marks it as play before any data arrives. A session marked as play never enters the real ledger, even if its folder is moved into `sessions/` and analyzed again. With `--base-dir DIR`, play sessions go in `DIR-play`.
+
+Decide before you start. A play session that goes well stays a play session.
+
 ### Sham sessions
+
+In the GUI these are called **Control (no one present)**.
 
 A sham session runs the same kind of schedule with the same files and the same analysis, but shows no cues and gives no feedback. Run sham sessions unattended, interleaved with real ones (for example a sham after every real session, or overnight). Their combined result is the control: it shows what the full pipeline produces when nobody is trying.
 
@@ -201,6 +221,7 @@ sessions/
     results.json             confirmatory result
     exploratory.json         scan result (EXPLORATORY)
     session.png              per-block chart + exploratory trace
+sessions-play/               play sessions: same files, plus play_ledger.csv (not committed to git)
 ```
 
 `reads.bin` starts with a 16-byte header. Each read then adds one fixed-size record per generator: the monotonic start and end time, a sequence number shared by the two generators of a read, the generator number, n, the count of ones, and the n LSBs packed into bytes.

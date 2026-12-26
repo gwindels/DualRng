@@ -70,7 +70,7 @@ def plot_session(session_dir, config, result, reads, plan):
     ax1.set_ylabel(ylabel)
     ax1.set_xlabel("minutes")
     p = result.get("primary")
-    cond = "sham" if config.sham else "real"
+    cond = "PLAY, not counted" if result.get("play") else ("sham" if config.sham else "real")
     if p:
         title = (f"{config.session_type.capitalize()} ({cond}): {config.primary_statistic}\n"
                  f"statistic {p['statistic']:+.4g}   z {p['z']:+.2f}   p {p['p']:.4f} ({p['tail']}, permutation)")

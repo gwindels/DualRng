@@ -4,3 +4,5 @@ __pycache__/
 # the ledger are small and can be committed.
 sessions/*/reads.bin
 probe/
+# Play sessions are for fun and are never part of the record
+sessions-play/

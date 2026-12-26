@@ -4,8 +4,10 @@
     python app.py --gui                      fullscreen GUI (pick session type on screen)
     python app.py run --type intention       headless session (cues printed in the terminal)
     python app.py run --type connection --sham
+    python app.py run --type intention --play   for fun: saved, but never counted
     python app.py analyze --pending          finalize sessions left without results
     python app.py report                     combined confirmatory report from the ledger
+    python app.py report --play              the same table for play sessions only
     python app.py scan sessions/<id>         exploratory scan of one session
     python app.py scan --legacy data         exploratory scan of pre-2.0 session CSVs
     python app.py probe                      inspect what the device sends
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -25,8 +28,10 @@ import time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
-from dualrng.analysis import finalize_pending, finalize_session, read_json, summarize  # noqa: E402
+from dualrng.analysis import (condition_text, finalize_pending, finalize_session, play_ledger_path,  # noqa: E402
+                              read_json, summarize)
 from dualrng import clock  # noqa: E402
+from dualrng.instructions import as_text, instructions  # noqa: E402
 from dualrng.live import LiveFeedback  # noqa: E402
 from dualrng.protocol import ProtocolConfig  # noqa: E402
 from dualrng.session import SessionRunner  # noqa: E402
@@ -36,6 +41,21 @@ DEFAULT_BASE = os.path.join(ROOT, "sessions")
 
 def ledger_path(args) -> str:
     return os.path.join(args.base_dir, "ledger.csv")
+
+
+def make_runner(args, cfg: ProtocolConfig, play: bool, shown: str | None = None,
+                delay: float = 0.0) -> SessionRunner:
+    """Play sessions get their own folder and ledger, so they can't reach the real totals."""
+    if play:
+        return SessionRunner(cfg, args.play_dir, source_spec(args), play_ledger_path(args.play_dir),
+                             play=True, instructions=shown)
+    return SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args), instructions=shown,
+                         start_delay=delay)
+
+
+def finalize_all_pending(args) -> list:
+    return (finalize_pending(args.base_dir, ledger_path(args))
+            + finalize_pending(args.play_dir, play_ledger_path(args.play_dir)))
 
 
 def build_config(args, session_type: str, sham: bool, feedback: str = "") -> ProtocolConfig:
@@ -71,11 +91,11 @@ def tally_color(theme, z: float):
 
 def short_summary(result: dict, session_dir: str) -> str:
     p = result.get("primary")
-    kind = f"{result.get('session_type', '').capitalize()} ({result.get('condition')}, {result.get('status')})"
+    kind = f"{result.get('session_type', '').capitalize()} ({condition_text(result)}, {result.get('status')})"
     if not p:
         return f"{kind}: no result\n{result.get('error', '')}"
     return (f"{kind}: p = {p['p']:.3f}, z = {p['z']:+.2f}\n"
-            f"Saved to sessions/{os.path.basename(session_dir)}")
+            f"Saved to {os.path.basename(os.path.dirname(session_dir))}/{os.path.basename(session_dir)}")
 
 
 # ----------------------------------------------------------------------
@@ -91,10 +111,9 @@ class Controller:
         self.runner = None
         self.live = None
         self.worker = None
+        self._waiting = None          # (start time, delay, start arguments) of a delayed control session
         self._last_poll = 0.0
         self._last_index = None
-        if getattr(args, "feedback", None):
-            gui.feedback = args.feedback
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
 
     def selection_changed(self, session_type, sham, feedback=""):
@@ -102,22 +121,47 @@ class Controller:
         self.gui.plan_text = (f"{cfg.n_blocks} blocks x {cfg.block_seconds:g} s  "
                               f"({' / '.join(cfg.labels)})  ~{cfg.duration_seconds / 60:.0f} min"
                               + ("  no cues" if sham else ""))
+        self.gui.minutes = max(1, round(cfg.duration_seconds / 60))
+        self.gui.delay_minutes = self.delay_minutes()
 
-    def start(self, session_type, sham, feedback=""):
+    def delay_minutes(self) -> tuple:
+        lo, hi = getattr(self.args, "control_delay", (0, 0))
+        return (round(lo / 60, 1), round(hi / 60, 1))
+
+    def start(self, session_type, sham, feedback="", play=False):
+        """Start a session. A control session starts by itself after a random wait, so
+        whoever taps Okay has left and can't know the moment it begins. Nothing is
+        recorded during the wait."""
         if self.worker and self.worker.is_alive():
             return
+        lo, hi = (int(v) for v in getattr(self.args, "control_delay", (0, 0)))
+        if sham and hi > 0:
+            delay = lo + secrets.randbelow(max(hi - lo, 0) + 1)
+            self._waiting = (clock.now() + delay, delay, (session_type, sham, feedback, play))
+            self.gui.mode = "waiting"
+            return
+        self._begin(session_type, sham, feedback, play)
+
+    def cancel(self):
+        if self._waiting is not None:
+            self._waiting = None
+            self.gui.summary = "Control session cancelled before it started.\nNothing was recorded."
+            self.gui.mode = "idle"
+
+    def _begin(self, session_type, sham, feedback, play, delay=0.0):
         self.gui.mode = "starting"
         cfg = build_config(self.args, session_type, sham, feedback)
         self.gui.display = "wave" if sham else cfg.feedback
 
         def job():
-            runner = SessionRunner(cfg, self.args.base_dir, source_spec(self.args), ledger_path(self.args))
+            shown = as_text(instructions(session_type, sham, self.gui.minutes, self.delay_minutes()))
+            runner = make_runner(self.args, cfg, play, shown, delay)
             try:
                 runner.start()
             except Exception as e:
                 if runner.dir:
                     runner.stop(early=True)
-                    finalize_session(runner.dir, ledger_path(self.args), make_plots=False)
+                    finalize_session(runner.dir, runner.ledger_path, make_plots=False)
                 self.gui.summary = f"Could not start: {e}"
                 self.gui.mode = "idle"
                 return
@@ -136,6 +180,10 @@ class Controller:
         return z if self.runner.config.session_type == "intention" else abs(z)
 
     def tick(self):
+        if self.gui.mode == "waiting" and self._waiting is not None and clock.now() >= self._waiting[0]:
+            (_, delay, start_args), self._waiting = self._waiting, None
+            self._begin(*start_args, delay=delay)
+            return
         r = self.runner
         if self.gui.mode != "session" or r is None:
             return
@@ -161,10 +209,12 @@ class Controller:
         if sham:
             g.cue, g.cue_dim, g.feedback_text, g.coherence = "CONTROL", True, "", 0.0
         elif st["phase"] == "gap":
-            g.cue, g.cue_dim, g.feedback_text, g.coherence = f"Next: {st['cue']}", True, "", 0.0
+            # Going into REST there is nothing to get ready for, so rest starts right away.
+            g.cue = st["cue"] if st["label"] == "REST" else f"GET READY: {st['cue']}"
+            g.cue_dim, g.feedback_text, g.coherence = True, "", 0.0
         else:
             self._last_index = idx
-            g.cue, g.cue_dim = st["cue"], False
+            g.cue, g.cue_dim = st["cue"], st["label"] == "REST"
             v = self._block_value(idx)
             raw = self.live.block_z(idx)
             g.feedback_text = "" if raw is None else f"z {raw:+.2f}"
@@ -242,7 +292,7 @@ def cmd_gui(args):
     signal.signal(signal.SIGTERM, on_signal)
 
     def pending():
-        for d, res in finalize_pending(args.base_dir, ledger_path(args)):
+        for d, res in finalize_all_pending(args):
             print(f"Finalized earlier session {os.path.basename(d)}: {summarize(res)}")
     threading.Thread(target=pending, daemon=True).start()
     gui.run()
@@ -253,18 +303,20 @@ def cmd_gui(args):
 # ----------------------------------------------------------------------
 
 def cmd_run(args):
-    for d, res in finalize_pending(args.base_dir, ledger_path(args)):
+    for d, res in finalize_all_pending(args):
         print(f"Finalized earlier session {os.path.basename(d)}: {summarize(res)}")
     cfg = build_config(args, args.type, args.sham, "text")
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda s, f: stop.set())
     signal.signal(signal.SIGTERM, lambda s, f: stop.set())
 
-    runner = SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args))
+    runner = make_runner(args, cfg, args.play)
     runner.start()
     live = LiveFeedback(runner.dir, cfg.session_type, runner.plan)
     print(f"Session {runner.session_id}: {cfg.n_blocks} blocks x {cfg.block_seconds:g} s, "
           f"~{cfg.duration_seconds / 60:.1f} min. Ctrl-C stops early (the session is still saved).")
+    if args.play:
+        print("PLAY session: saved and analyzed, but not counted in the real results.")
     print(f"Pre-specified statistic: {cfg.primary_statistic} ({cfg.tail})")
     last = None
     early = False
@@ -306,7 +358,7 @@ def cmd_run(args):
 
 def cmd_analyze(args):
     if args.pending:
-        done = finalize_pending(args.base_dir, ledger_path(args))
+        done = finalize_all_pending(args)
         if not done:
             print("No sessions waiting for analysis.")
         for d, res in done:
@@ -318,7 +370,8 @@ def cmd_analyze(args):
 
 def cmd_report(args):
     from dualrng.ledger import format_report
-    print(format_report(ledger_path(args), complete_only=args.complete_only))
+    path = play_ledger_path(args.play_dir) if args.play else ledger_path(args)
+    print(format_report(path, complete_only=args.complete_only, play=args.play))
 
 
 def cmd_scan(args):
@@ -378,14 +431,17 @@ def main(argv=None):
     p = sub.add_parser("gui", help="fullscreen GUI")
     add_session_args(p)
     p.add_argument("--windowed", action="store_true")
-    p.add_argument("--feedback", choices=("trace", "wave"),
-                   help="initial display for intention sessions (default trace; changeable on screen)")
+    p.add_argument("--control-delay", type=float, nargs=2, default=(600, 1200), metavar=("MIN", "MAX"),
+                   help="seconds a control session waits before starting by itself, chosen at random "
+                        "in this range (default 600 1200; 0 0 starts at once)")
     p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("run", help="headless session")
     add_session_args(p)
     p.add_argument("--type", choices=("intention", "connection"), required=True)
-    p.add_argument("--sham", action="store_true", help="no cues; control session")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--sham", action="store_true", help="no cues; control session with no one present")
+    g.add_argument("--play", action="store_true", help="for fun: saved separately and never counted")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("analyze", help="finalize sessions")
@@ -396,6 +452,7 @@ def main(argv=None):
 
     p = sub.add_parser("report", help="combined confirmatory report")
     p.add_argument("--complete-only", action="store_true")
+    p.add_argument("--play", action="store_true", help="show play sessions instead of the real results")
     p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("scan", help="EXPLORATORY scan")
@@ -414,6 +471,7 @@ def main(argv=None):
         return 1
     args.base_dir = os.path.abspath(args.base_dir)
     os.makedirs(args.base_dir, exist_ok=True)
+    args.play_dir = args.base_dir + "-play"
     return args.func(args) or 0
 
 

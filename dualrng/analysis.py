@@ -157,9 +157,18 @@ def exploratory(config: ProtocolConfig, reads: dict, plan: list, read_seconds: f
                     n_shifts=config.scan_shifts, seed=seed, t=reads["t_start"])
 
 
+def play_ledger_path(play_dir: str) -> str:
+    return os.path.join(play_dir, "play_ledger.csv")
+
+
 def finalize_session(session_dir: str, ledger_path: str | None, run_exploratory: bool = True,
                      make_plots: bool = True, force: bool = False) -> dict:
-    """Analyse a session from disk, write results.json, and append it to the ledger once."""
+    """Analyse a session from disk, write results.json, and append it to the ledger once.
+
+    A session marked as play in its meta.json never reaches `ledger_path`. Its
+    row goes to a separate play ledger next to the session folder, wherever
+    that folder is and whichever command finalizes it.
+    """
     results_path = os.path.join(session_dir, "results.json")
     if os.path.exists(results_path) and not force:
         return read_json(results_path)
@@ -168,6 +177,9 @@ def finalize_session(session_dir: str, ledger_path: str | None, run_exploratory:
     session_id = meta["session_id"]
     status = _status(meta)
     stop_time = meta.get("stopped_mono")
+    play = bool(meta.get("play"))
+    if play and ledger_path:
+        ledger_path = play_ledger_path(os.path.dirname(os.path.abspath(session_dir)))
     try:
         reads, plan = load_session_arrays(session_dir)
     except (FileNotFoundError, ValueError) as e:
@@ -178,7 +190,7 @@ def finalize_session(session_dir: str, ledger_path: str | None, run_exploratory:
             stop_time = float(reads["t_end"].max())
         result = analyze_arrays(config, reads, plan, stop_time)
     result.update({"session_id": session_id, "status": status, "config_hash": meta.get("config_hash"),
-                   "condition": "sham" if config.sham else "real",
+                   "condition": "sham" if config.sham else "real", "play": play,
                    "analyzed_wall": datetime.now().isoformat(timespec="seconds")})
     write_json(results_path, result)
     if ledger_path:
@@ -230,9 +242,13 @@ def _pid_alive(pid) -> bool:
         return False
 
 
+def condition_text(result: dict) -> str:
+    return "play, not counted" if result.get("play") else result.get("condition", "?")
+
+
 def summarize(result: dict) -> str:
     p = result.get("primary")
-    head = f"{result.get('session_type', '?')} ({result.get('condition', '?')}, {result.get('status', '?')})"
+    head = f"{result.get('session_type', '?')} ({condition_text(result)}, {result.get('status', '?')})"
     if not p:
         return f"{head}: no result ({result.get('error', 'insufficient data')})"
     s = (f"{head}: statistic {p['statistic']:+.6g}, z {p['z']:+.2f}, "
