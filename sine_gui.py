@@ -23,7 +23,7 @@ class SineGUI:
     The GUI only draws and collects taps. A controller (see app.py) owns the
     session and sets the fields below each frame through tick():
 
-        mode         "idle" | "instructions" | "starting" | "session" | "finishing"
+        mode         "idle" | "instructions" | "waiting" | "starting" | "session" | "finishing"
         cue          large text top-left (e.g. "AIM HIGH"), "" for none
         display      "wave" or "trace"
         trace        cumulative deviation of the current block (trace display), or None
@@ -63,6 +63,7 @@ class SineGUI:
         self.buttons = {}
         self.plan_text = ""
         self.minutes = 0              # session length, set by the controller
+        self.delay_minutes = (0, 0)   # wait before a control session starts, set by the controller
         self.summary = ""
 
         # Session display state (set by the controller)
@@ -331,7 +332,9 @@ class SineGUI:
         if self.play:
             note, color = "PLAY: results are saved, but not counted", self.theme.color("lightamber")
         elif self.sham:
-            note, color = "CONTROL: leave the room once it starts", gray
+            lo, hi = self.delay_minutes
+            wait = f"starts by itself {lo:g}-{hi:g} min after Okay" if hi > 0 else "leave the room once it starts"
+            note, color = f"CONTROL: {wait}", gray
         else:
             note, color = "This session counts toward your results", gray
         self.draw_text(note, color, cx, cy + 28, align="center", font=self.small_font)
@@ -354,7 +357,7 @@ class SineGUI:
     def draw_instructions(self):
         """What to do in this session. Nothing is recorded until Okay is tapped."""
         self.screen.fill(self.theme.color("background"))
-        info = instructions(self.session_type, self.sham, self.minutes)
+        info = instructions(self.session_type, self.sham, self.minutes, self.delay_minutes)
         cx, cy = self.width // 2, self.height // 2
         gray, white = self.theme.color("gray"), self.theme.color("white")
         self.draw_text(info["title"], white, cx, cy - 185, align="center", font=self.big_font)
@@ -370,6 +373,16 @@ class SineGUI:
                 y += 26
         self.buttons = {"back": self.draw_button("Back", (cx - 110, cy + 165)),
                         "okay": self.draw_button("Okay", (cx + 110, cy + 165), selected=True)}
+        return self.buttons
+
+    def draw_waiting(self):
+        """A control session is waiting to start. No countdown: the start time is not shown."""
+        self.screen.fill(self.theme.color("background"))
+        cx, cy = self.width // 2, self.height // 2
+        self.draw_text("Control session will start by itself.", self.theme.color("gray"), cx, cy - 50,
+                       align="center")
+        self.draw_text("You can leave now.", self.theme.color("gray"), cx, cy - 14, align="center")
+        self.buttons = {"cancel": self.draw_button("Cancel", (cx, cy + 165))}
         return self.buttons
 
     def draw_message(self, text):
@@ -472,6 +485,14 @@ class SineGUI:
                             if buttons["back"].collidepoint(event.pos):
                                 self.mode = "idle"
                                 break
+                elif self.mode == "waiting":
+                    buttons = self.draw_waiting()
+                    for event in pygame.event.get():
+                        if self._handle_common(event):
+                            continue
+                        if event.type == pygame.MOUSEBUTTONDOWN and buttons["cancel"].collidepoint(event.pos):
+                            self.controller.cancel()
+                            break
                 elif self.mode == "session":
                     stop_rect = self.draw_session()
                     for event in pygame.event.get():

@@ -99,7 +99,7 @@ def gui_env(monkeypatch):
     yield
 
 
-def _run_gui(tmp_path, script):
+def _run_gui(tmp_path, script, control_delay=("0", "0")):
     """Run the real GUI loop in this thread while `script(gui, click)` drives it from another."""
     import importlib
 
@@ -107,7 +107,7 @@ def _run_gui(tmp_path, script):
     app = importlib.import_module("app")
     from sine_gui import SineGUI
 
-    parser_args = ["--base-dir", str(tmp_path), "gui", "--windowed", *FAST]
+    parser_args = ["--base-dir", str(tmp_path), "gui", "--windowed", "--control-delay", *control_delay, *FAST]
     args = _parse(app, parser_args)
     gui = SineGUI(fullscreen=False)
     gui.controller = app.Controller(gui, args)
@@ -280,6 +280,32 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
     assert shown <= {"AIM HIGH", "AIM LOW", "REST", "GET READY: AIM HIGH", "GET READY: AIM LOW"}
     assert "REST" in shown and any(c.startswith("GET READY") for c in shown)
     assert ("REST", False) not in cues           # rest is always quiet, never lit up
+
+
+def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
+    def script(gui, click):
+        press(gui, click, "sham")
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "waiting")
+        press(gui, click, "cancel")              # changed my mind: nothing may be left behind
+        assert _wait(lambda: gui.mode == "idle")
+        assert os.listdir(tmp_path) == [] and "cancelled" in gui.summary
+        press(gui, click, "start")
+        press(gui, click, "okay")
+        assert _wait(lambda: gui.mode == "waiting")
+        time.sleep(1.5)
+        assert gui.mode == "waiting" and os.listdir(tmp_path) == []   # not recording yet
+        assert _wait(lambda: gui.mode == "session", timeout=10)        # starts with nobody touching it
+        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        gui.running = False
+
+    _run_gui(tmp_path, script, control_delay=("2", "3"))
+    meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
+    assert meta["status"] == "complete" and 2 <= meta["start_delay_s"] <= 3
+    assert "It starts by itself" in meta["instructions"]
+    rows = ledger_rows(tmp_path)
+    assert len(rows) == 1 and rows[0]["condition"] == "sham" and rows[0]["status"] == "complete"
 
 
 def test_gui_intention_trace_display(tmp_path, gui_env):

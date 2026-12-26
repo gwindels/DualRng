@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -42,12 +43,14 @@ def ledger_path(args) -> str:
     return os.path.join(args.base_dir, "ledger.csv")
 
 
-def make_runner(args, cfg: ProtocolConfig, play: bool, shown: str | None = None) -> SessionRunner:
+def make_runner(args, cfg: ProtocolConfig, play: bool, shown: str | None = None,
+                delay: float = 0.0) -> SessionRunner:
     """Play sessions get their own folder and ledger, so they can't reach the real totals."""
     if play:
         return SessionRunner(cfg, args.play_dir, source_spec(args), play_ledger_path(args.play_dir),
                              play=True, instructions=shown)
-    return SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args), instructions=shown)
+    return SessionRunner(cfg, args.base_dir, source_spec(args), ledger_path(args), instructions=shown,
+                         start_delay=delay)
 
 
 def finalize_all_pending(args) -> list:
@@ -108,6 +111,7 @@ class Controller:
         self.runner = None
         self.live = None
         self.worker = None
+        self._waiting = None          # (start time, delay, start arguments) of a delayed control session
         self._last_poll = 0.0
         self._last_index = None
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
@@ -118,17 +122,40 @@ class Controller:
                               f"({' / '.join(cfg.labels)})  ~{cfg.duration_seconds / 60:.0f} min"
                               + ("  no cues" if sham else ""))
         self.gui.minutes = max(1, round(cfg.duration_seconds / 60))
+        self.gui.delay_minutes = self.delay_minutes()
+
+    def delay_minutes(self) -> tuple:
+        lo, hi = getattr(self.args, "control_delay", (0, 0))
+        return (round(lo / 60, 1), round(hi / 60, 1))
 
     def start(self, session_type, sham, feedback="", play=False):
+        """Start a session. A control session starts by itself after a random wait, so
+        whoever taps Okay has left and can't know the moment it begins. Nothing is
+        recorded during the wait."""
         if self.worker and self.worker.is_alive():
             return
+        lo, hi = (int(v) for v in getattr(self.args, "control_delay", (0, 0)))
+        if sham and hi > 0:
+            delay = lo + secrets.randbelow(max(hi - lo, 0) + 1)
+            self._waiting = (clock.now() + delay, delay, (session_type, sham, feedback, play))
+            self.gui.mode = "waiting"
+            return
+        self._begin(session_type, sham, feedback, play)
+
+    def cancel(self):
+        if self._waiting is not None:
+            self._waiting = None
+            self.gui.summary = "Control session cancelled before it started.\nNothing was recorded."
+            self.gui.mode = "idle"
+
+    def _begin(self, session_type, sham, feedback, play, delay=0.0):
         self.gui.mode = "starting"
         cfg = build_config(self.args, session_type, sham, feedback)
         self.gui.display = "wave" if sham else cfg.feedback
 
         def job():
-            shown = as_text(instructions(session_type, sham, self.gui.minutes))
-            runner = make_runner(self.args, cfg, play, shown)
+            shown = as_text(instructions(session_type, sham, self.gui.minutes, self.delay_minutes()))
+            runner = make_runner(self.args, cfg, play, shown, delay)
             try:
                 runner.start()
             except Exception as e:
@@ -153,6 +180,10 @@ class Controller:
         return z if self.runner.config.session_type == "intention" else abs(z)
 
     def tick(self):
+        if self.gui.mode == "waiting" and self._waiting is not None and clock.now() >= self._waiting[0]:
+            (_, delay, start_args), self._waiting = self._waiting, None
+            self._begin(*start_args, delay=delay)
+            return
         r = self.runner
         if self.gui.mode != "session" or r is None:
             return
@@ -400,6 +431,9 @@ def main(argv=None):
     p = sub.add_parser("gui", help="fullscreen GUI")
     add_session_args(p)
     p.add_argument("--windowed", action="store_true")
+    p.add_argument("--control-delay", type=float, nargs=2, default=(600, 1200), metavar=("MIN", "MAX"),
+                   help="seconds a control session waits before starting by itself, chosen at random "
+                        "in this range (default 600 1200; 0 0 starts at once)")
     p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("run", help="headless session")

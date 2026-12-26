@@ -38,6 +38,8 @@ On the idle screen, choose **Intention** or **Connection** and one of the three 
 
 Exactly one mode is always selected, and it can't be changed once a session has started.
 
+**A control session starts by itself.** After you tap Okay, it waits a random 10 to 20 minutes (drawn with `secrets`), so you can tap it on your way out and can't know the moment it begins. The screen shows no countdown. Nothing is recorded during the wait, and **Cancel** leaves no trace. The delay used is saved in `meta.json` (`start_delay_s`). Change the range with `--control-delay MIN MAX` (seconds; `0 0` starts at once). Headless `run --sham` starts immediately.
+
 During a session:
 
 | Where | What |
