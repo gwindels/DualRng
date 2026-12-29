@@ -50,7 +50,7 @@ During a session:
 | Top right | Block progress (`Block 5/12`) |
 | Middle, during an active block | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
-| Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
+| Bottom center | Circles for completed blocks that stood out (beyond 1 on the live scale). Warm colours mean the intended way: orange > 1, yellow > 1.645, white > 2.33. In connection sessions, blocks where the generators moved apart get cool colours on the same steps: blue, light blue, light violet. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
 
 Text and button outlines are white or gray. Only the trace, the wave and the tally circles use colour. Colour and wave shape change gradually, never in steps, and nothing flashes between blocks: a block that went the intended way just adds its circle.
@@ -61,7 +61,7 @@ If motion looks jerky on your screen, two options on `python app.py gui` are wor
 
 To start the GUI on the Pi's own screen from an SSH session, put `DISPLAY=:0` in front of the command: `DISPLAY=:0 python app.py gui`.
 
-**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (`Odds against chance: 7:1 (p = 0.13)`), and how many active blocks went the intended way. It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
+**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (`Odds against chance: 7:1 (p = 0.13)`), and how many active blocks stood out (for connection: how many together and how many apart). It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
 
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
@@ -72,12 +72,12 @@ A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wav
 - **What the line shows:** it is the block's *cumulative deviation*. Each read moves it up if that read had more 1s than the generators' usual lean (estimated from REST blocks), and down if fewer. Up always means more 1s.
 - **The arrow** on the right shows the aim: up for AIM HIGH, down for AIM LOW.
 - **The gray curves** show where chance alone keeps the line 95% of the time (±1.96 √reads). A line that runs outside them in the aimed direction is doing something chance rarely does.
-- **Colours** follow the same palette as the wave. The line goes from amber through yellow and green to pale gold as the block moves further the aimed way.
+- **Colours** follow the same scale as the wave. The line starts gray and goes through orange and yellow to white as the block moves further the aimed way, or through blue to light violet as it moves the other way.
 - **Between blocks and in REST blocks,** the line is not shown.
 
 This is the classic display for RNG intention work, the same idea as the Global Consciousness Project's cumulative deviation graphs.
 
-**Wave (connection).** This is the original sine-wave visual. It grows calmer, flatter and brighter as the current block's measure rises. It suits connection sessions, where the goal is coherence rather than a direction. Intention sessions always use the trace, because a wave has no up or down to aim at.
+**Wave (connection).** This is the original sine-wave visual. It grows calmer and flatter as the generators' coupling departs from its usual level, in either direction, and the colour says which: gray at the usual level, then orange, yellow and white as they move **together** more than usual, or blue, light blue and light violet as they move **apart** more than usual. Both directions are shown because which one connection produces, if either, is an open question. Intention sessions always use the trace, because a wave has no up or down to aim at.
 
 The display is part of the protocol. It is saved in `meta.json` and the ledger (`feedback` column: `trace`, `wave`, `text` for headless runs, `none` for sham), and it changes the config hash. The report shows results by display whenever more than one display has been used, so sessions run differently are never pooled unknowingly.
 
@@ -195,7 +195,7 @@ Because the labels were assigned to blocks at random, the null hypothesis ("labe
 The GUI shows the session's own measure on the current block:
 
 - **Intention:** the z of the block's proportion of 1s, compared with the lean estimated from REST blocks so far (before the first REST block: all other data so far, never the block being shown). The number at bottom right is the trace's current height divided by √reads, so up is positive. The tally circles and colours are signed by the aim, so they always mean "the way you are aiming".
-- **Connection:** the sum of `z1*z2` over the block divided by √(reads in the block).
+- **Connection:** the sum over the block of `z1*z2` minus the generators' usual coupling, divided by √(reads in the block). Positive is together, negative is apart. The usual coupling is the long-run figure for this unit (r = −0.019, `HARDWARE_COUPLING` in `dualrng/live.py`) blended with the session's own REST reads so far. Without it, the built-in coupling alone would put every 30-second block about one unit negative.
 
 Live feedback is not the result. The confirmatory p comes from the permutation test after the session.
 
@@ -272,7 +272,7 @@ The recorder is a separate process. It reads the device continuously, with no sl
 
 - **MODE_RAW_BIN works exactly as documented.** There were 0 resyncs and 0 discarded bytes. It runs at about 117,000 samples per second per generator, which is about 114–118 paired reads per second at the default 1,024 bits per read. 10-bit means are 525 and 524, with SDs of 81 and 75, within the vendor's range.
 - **The LSB leans differ by generator.** Generator 1 sits at p(1) ≈ 0.483, about 10 standard errors from 0.5, and it was the same in a later session (0.484 from REST blocks). Generator 2 is close to 0.5 (0.503 in the probe, 0.500 in the session). The statistics handle this by design; see "LSB bias" above.
-- **The generators are slightly coupled.** The correlation between the two generators' LSBs is r ≈ −0.011, about 3.4 standard errors from zero. This is plausibly crosstalk, since the two samples are taken next to each other in each packet. A steady coupling cancels in the confirmatory connection statistic (it is present in both CONNECT and REST). The exploratory scan centers it out. Sham sessions will measure it more precisely over time.
+- **The generators are slightly coupled.** The correlation between the two generators' LSBs was r ≈ −0.011 in the first probe, and r = −0.019 ± 0.002 pooled over six later sessions (about 190,000 reads). This is plausibly crosstalk, since the two samples are taken next to each other in each packet. A steady coupling cancels in the confirmatory connection statistic (it is present in both CONNECT and REST). The exploratory scan centers it out. Sham sessions will measure it more precisely over time.
 - **MODE_UNWHITENED** is ASCII, comma-separated, with values from 119 to 392 centered on 256 and no minus signs. Even and odd positions are statistically identical, so there's no evidence it alternates two generators, though identical generators would look the same. A centre of 256 with no negatives hints at a difference of the two generators shifted by 256, but the spread is too small for a plain difference of the RAW_BIN samples. Its format is still undetermined; it isn't used.
 
 ### Other judgment calls

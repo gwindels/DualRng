@@ -10,7 +10,13 @@ class ColorTheme:
             "darkgray": (40, 40, 40),
             "gray": (140, 140, 140),
             "dimgray": (80, 80, 80),
-            "heaven": (249, 247, 180)
+            "heaven": (249, 247, 180),
+            # Feedback colours: warm when the session goes the intended way, cool when it goes the other way.
+            "orange": (255, 160, 0),
+            "brightyellow": (255, 225, 70),
+            "blue": (70, 120, 240),
+            "lightblue": (150, 200, 255),
+            "lightviolet": (205, 175, 255)
         }
         self.ui = {
             "highlight": self.system["darkamber"],

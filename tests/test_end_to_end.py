@@ -378,7 +378,7 @@ def test_summary_gives_odds_against_chance():
     assert info["title"] == "Session complete"
     assert info["lines"] == ["Your generators moved together more during CONNECT than during REST.",
                              "Odds against chance: 7:1 (p = 0.13)"]
-    assert info["tally"].endswith("4 of 6")
+    assert info["tally"] == "Blocks together: 4, apart: 0, of 6"
     assert info["note"] == "This session counts toward your results."
     less = session_summary({**base, "primary": {"statistic": -0.02, "p": 0.8}})
     assert "less during CONNECT" in less["lines"][0] and "more often than not" in less["lines"][1]
@@ -388,3 +388,35 @@ def test_summary_gives_odds_against_chance():
     assert play["title"].endswith("stopped early") and "not counted" in play["note"]
     assert play["lines"] == ["Not enough was recorded for a result."]
     assert session_summary({**base, "primary": None})["note"] == "Nothing is added to your results."
+
+
+def test_connection_feedback_is_measured_from_the_usual_coupling(gui_env):
+    """Independent generators are *more* together than this hardware usually is, so the live
+    value must come out positive by the built-in coupling, and the colours must follow the sign."""
+    import numpy as np
+    from dualrng import live
+    plan = [{"index": 0, "label": "REST", "start": 0.0, "end": 10.0},
+            {"index": 1, "label": "CONNECT", "start": 10.0, "end": 40.0}]
+    rng = np.random.default_rng(4)
+    zs = []
+    for _ in range(40):
+        lf = live.LiveFeedback("/nonexistent", "connection", plan)
+        assert lf.usual_coupling() == live.HARDWARE_COUPLING
+        for k in range(4000):
+            t = k * 0.01
+            lf._add(t, t + 0.009, 1024, int(rng.binomial(1024, 0.486)), int(rng.binomial(1024, 0.503)))
+        assert lf.block_z(0) is None                       # REST blocks show nothing
+        zs.append(lf.block_z(1))
+    expect = -live.HARDWARE_COUPLING * np.sqrt(3000)       # about +1.0
+    assert abs(np.mean(zs) - expect) < 0.5 and 0.7 < np.std(zs) < 1.3
+
+    from app import tally_color
+    from sine_gui import SineGUI
+    g = SineGUI(fullscreen=False)
+    gray, white, violet = g.theme.color("gray"), g.theme.color("white"), g.theme.color("lightviolet")
+    assert g.coherence_color(0.0) == gray
+    assert g.coherence_color(1.0) == white and g.coherence_color(-1.0) == violet
+    assert g.calculate_y(100, 1.0, 0.8) == g.calculate_y(100, 1.0, -0.8)   # same shape either way
+    assert tally_color(g.theme, 1.2) == g.theme.color("orange")
+    assert tally_color(g.theme, -1.2) == g.theme.color("blue")
+    assert tally_color(g.theme, -2.5) == violet

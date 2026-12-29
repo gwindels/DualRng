@@ -34,7 +34,8 @@ class SineGUI:
         cue_dim      draw the cue in gray (between blocks / REST / sham)
         progress     text top-right (e.g. "Block 3/24")
         feedback_text  text bottom-right (e.g. "z +1.20")
-        coherence    0..1, drives the wave
+        coherence    -1..1, drives the wave: it flattens with strength in either direction,
+                     warm colours when positive (together), cool when negative (apart)
         summary      text on the idle screen
     """
 
@@ -167,6 +168,7 @@ class SineGUI:
     # ------------------------------------------------------------------
     # Drawing. Shape and colour both change continuously with coherence, never in steps.
     def calculate_y(self, x, t, coherence):
+        coherence = abs(coherence)   # the wave flattens with strength; colour shows the direction
         base_amp = (1.0 - coherence) * (self.height // 4)
         base_freq = 0.02
         y = math.sin(base_freq * x + t)
@@ -184,16 +186,19 @@ class SineGUI:
         y /= total
         return self.height / 2 - y * base_amp
 
-    # Colour stops along the coherence scale; colours in between are blended.
-    COLOR_STOPS = ((0.15, "highlight"), (0.25, "lightamber"), (0.35, "yellow"), (0.45, "green"), (0.60, "heaven"))
+    # Colour stops along the feedback scale (-1..1); colours in between are blended.
+    # Gray at rest; warm as the session goes the intended way, cool as it goes the other way.
+    WARM_STOPS = ((0.08, "gray"), (0.30, "orange"), (0.55, "brightyellow"), (0.85, "white"))
+    COOL_STOPS = ((0.08, "gray"), (0.30, "blue"), (0.55, "lightblue"), (0.85, "lightviolet"))
 
     def coherence_color(self, coherence):
-        stops = self.COLOR_STOPS
-        if coherence <= stops[0][0]:
+        stops = self.WARM_STOPS if coherence >= 0 else self.COOL_STOPS
+        level = abs(coherence)
+        if level <= stops[0][0]:
             return self.theme.color(stops[0][1])
         for (x0, name0), (x1, name1) in zip(stops, stops[1:]):
-            if coherence <= x1:
-                f = (coherence - x0) / (x1 - x0)
+            if level <= x1:
+                f = (level - x0) / (x1 - x0)
                 c0, c1 = self.theme.color(name0), self.theme.color(name1)
                 return tuple(round(a + (b - a) * f) for a, b in zip(c0, c1))
         return self.theme.color(stops[-1][1])
@@ -226,7 +231,7 @@ class SineGUI:
         aim_z = 0.0
         if trace is not None and len(trace) > 1:
             aim_z = self.aim * trace[-1] / math.sqrt(len(trace))
-        target = max(0.0, min(1.0, aim_z / 2.5))
+        target = max(-1.0, min(1.0, aim_z / 2.5))
         self.smoothed_aim += self._alpha * (target - self.smoothed_aim)
         col = self.coherence_color(self.smoothed_aim)
         self.screen.fill(self.theme.color("background"))

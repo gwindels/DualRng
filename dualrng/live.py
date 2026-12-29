@@ -7,8 +7,17 @@ pre-specified measure computed on the current block:
   estimated from REST blocks so far (before any REST data: all other reads so
   far, never the block being shown). block_trace() gives the same measure
   read by read, as a cumulative deviation for the trace display.
-* connection: sum of z1*z2 over the block / sqrt(reads), with z standardized
-  from REST blocks so far (all reads so far before enough REST data).
+* connection: sum over the block of (z1*z2 - usual coupling) / sqrt(reads),
+  with z standardized from REST blocks so far (all reads so far before enough
+  REST data). Positive means the generators moved together more than usual,
+  negative means they moved apart more than usual.
+
+  "Usual coupling" matters: the two generators of a TrueRNGproV2 are slightly
+  coupled all the time (see HARDWARE_COUPLING). Without subtracting it, every
+  30-second block would start about one unit negative before anyone does
+  anything. The value subtracted is the long-run figure blended with this
+  session's own REST reads so far, so it follows the hardware if it drifts but
+  is not thrown about by the first one or two REST blocks.
 
 This is display only. The confirmatory result comes from the permutation test
 after the session.
@@ -21,6 +30,14 @@ import os
 import numpy as np
 
 from .records import ReadsTailer
+
+# Long-run correlation between the two generators' per-read proportions with no
+# one taking part. Measured over six sessions on this unit (about 190,000 reads):
+# r = -0.019 +/- 0.002. Display only; the confirmatory test compares CONNECT with
+# REST, where a steady coupling cancels by design.
+HARDWARE_COUPLING = -0.019
+# How many reads the long-run figure counts for when blended with the session's REST reads.
+HARDWARE_COUPLING_WEIGHT = 100_000
 
 FIELDS = ("count", "bits", "O1", "O2", "S1", "S2", "Q1", "Q2", "C12")
 
@@ -129,5 +146,22 @@ class LiveFeedback:
         v2 = (base["Q2"] - c * m2 * m2) / (c - 1)
         if v1 <= 0 or v2 <= 0:
             return None
-        prod = (b["C12"] - m2 * b["S1"] - m1 * b["S2"] + b["count"] * m1 * m2) / math.sqrt(v1 * v2)
-        return prod / math.sqrt(b["count"])
+        sd = math.sqrt(v1 * v2)
+        prod = (b["C12"] - m2 * b["S1"] - m1 * b["S2"] + b["count"] * m1 * m2) / sd
+        return (prod - b["count"] * self.usual_coupling()) / math.sqrt(b["count"])
+
+    def usual_coupling(self) -> float:
+        """The generators' coupling with no one doing anything: the long-run figure
+        blended with this session's REST reads so far."""
+        m = np.array([lab == "REST" for lab in self.labels])
+        rest = {f: float(self.blk[f][m].sum()) for f in FIELDS}
+        total, weight = HARDWARE_COUPLING * HARDWARE_COUPLING_WEIGHT, float(HARDWARE_COUPLING_WEIGHT)
+        c = rest["count"]
+        if c >= 10:
+            m1, m2 = rest["S1"] / c, rest["S2"] / c
+            v1 = (rest["Q1"] - c * m1 * m1) / (c - 1)
+            v2 = (rest["Q2"] - c * m2 * m2) / (c - 1)
+            if v1 > 0 and v2 > 0:
+                total += (rest["C12"] - c * m1 * m2) / math.sqrt(v1 * v2)
+                weight += c
+        return total / weight

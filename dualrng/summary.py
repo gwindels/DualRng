@@ -28,7 +28,7 @@ def odds_text(p: float) -> str:
     return f"{max(1, math.floor(odds + 0.5)):,}:1"
 
 
-def session_summary(result: dict, hits: int | None = None, active_blocks: int = 0) -> dict:
+def session_summary(result: dict, hits: int | None = None, active_blocks: int = 0, apart: int = 0) -> dict:
     """{"title", "lines", "tally", "note"} for one finished session."""
     stopped = str(result.get("status", "")).startswith("stopped")
     who = "play" if result.get("play") else ("sham" if result.get("condition") == "sham" else "real")
@@ -52,5 +52,8 @@ def session_summary(result: dict, hits: int | None = None, active_blocks: int = 
     else:
         info["lines"].append(f"Chance does this more often than not {p_text}")
     if who != "sham" and hits is not None and active_blocks:
-        info["tally"] = f"Blocks that went the intended way: {hits} of {active_blocks}"
+        if result.get("session_type") == "connection":
+            info["tally"] = f"Blocks together: {hits}, apart: {apart}, of {active_blocks}"
+        else:
+            info["tally"] = f"Blocks that went the intended way: {hits} of {active_blocks}"
     return info
