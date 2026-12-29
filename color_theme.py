@@ -9,6 +9,7 @@ class ColorTheme:
             "black": (0, 0, 0),
             "darkgray": (40, 40, 40),
             "gray": (140, 140, 140),
+            "dimgray": (80, 80, 80),
             "heaven": (249, 247, 180)
         }
         self.ui = {

@@ -418,7 +418,7 @@ class SineGUI:
                 self.draw_wave(t * 2 * math.pi, self.smoothed_coherence)
             if self.cue:
                 self.draw_text(self.cue, cue_color, 14, 10, "topleft", font=self.big_font)
-        self.draw_text(self.progress, self.theme.color("gray"), self.width - 10, 10, "topright")
+        self.draw_text(self.progress, self.theme.color("dimgray"), self.width - 10, 10, "topright")
         if self.feedback_text:
             self.draw_text(self.feedback_text, self.theme.color("gray"), self.width - 10, self.height - 10,
                            "bottomright")
