@@ -297,7 +297,7 @@ class Controller:
 def cmd_gui(args):
     from sine_gui import SineGUI
 
-    gui = SineGUI(fullscreen=not args.windowed)
+    gui = SineGUI(fullscreen=not args.windowed, fps=args.fps, vsync=args.vsync)
     controller = Controller(gui, args)
     gui.controller = controller
 
@@ -447,6 +447,9 @@ def main(argv=None):
     p = sub.add_parser("gui", help="fullscreen GUI")
     add_session_args(p)
     p.add_argument("--windowed", action="store_true")
+    p.add_argument("--fps", type=int, default=30, help="frames per second the display aims for")
+    p.add_argument("--vsync", action="store_true",
+                   help="draw in step with the screen's refresh (fullscreen only; try it if motion looks jerky)")
     p.add_argument("--control-delay", type=float, nargs=2, default=(600, 1200), metavar=("MIN", "MAX"),
                    help="seconds a control session waits before starting by itself, chosen at random "
                         "in this range (default 600 1200; 0 0 starts at once)")

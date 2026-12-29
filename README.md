@@ -57,6 +57,8 @@ Text and button outlines are white or gray. Only the trace, the wave and the tal
 
 **The display never slows the recording.** Recording runs in its own process and the display only reads the file it writes, so a slow screen costs smoothness, not data. The display aims for 30 frames a second. When a GUI session ends, the terminal prints how it did, for example `display: 29.8 frames/s (target 30), 3 of 23400 frames late, slowest 71 ms`.
 
+If motion looks jerky on your screen, two options on `python app.py gui` are worth trying: `--fps 60` draws twice as often, and `--vsync` draws in step with the screen's refresh. Neither changes what is recorded.
+
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
 #### Displays

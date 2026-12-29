@@ -38,11 +38,12 @@ class SineGUI:
         summary      text on the idle screen
     """
 
-    def __init__(self, width=800, height=480, fps=30, fullscreen=True):
+    def __init__(self, width=800, height=480, fps=30, fullscreen=True, vsync=False):
         pygame.init()
         self.width = int(width)
         self.height = int(height)
         self.fullscreen = fullscreen
+        self.vsync = vsync            # ask for frames in step with the panel's refresh
         self.set_display_mode()
         pygame.display.set_caption("DualRng")
         self.font = load_font(24)
@@ -119,11 +120,19 @@ class SineGUI:
             self._closed = True
 
     def set_display_mode(self):
-        if self.fullscreen:
+        if self.fullscreen and self.vsync:
+            # Synced frames need a scaled surface, which needs an explicit size.
+            try:
+                size = pygame.display.get_desktop_sizes()[0]
+                self.screen = pygame.display.set_mode(size, pygame.FULLSCREEN | pygame.SCALED, vsync=1)
+            except Exception as e:
+                print(f"vsync not available ({e}); drawing without it", flush=True)
+                self.vsync = False
+        if self.fullscreen and not self.vsync:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        if self.fullscreen:
             pygame.mouse.set_visible(False)
-            info = pygame.display.Info()
-            self.width, self.height = info.current_w, info.current_h
+            self.width, self.height = self.screen.get_size()
         else:
             self.screen = pygame.display.set_mode((800, 600))
             pygame.mouse.set_visible(True)
