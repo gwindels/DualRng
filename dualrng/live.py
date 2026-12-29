@@ -38,6 +38,7 @@ class LiveFeedback:
         self.all = {f: 0.0 for f in FIELDS}
         self._pending = {}
         self._block_reads = {}   # block index -> list of (pooled ones, pooled bits)
+        self._block_arrays = {}  # the same for the block being drawn, as an array
         self.last_read_mono = None
         self.reads = 0
 
@@ -97,7 +98,12 @@ class LiveFeedback:
         p0 = self.pooled_lean(exclude=index)
         if not reads or p0 is None or not 0 < p0 < 1:
             return None
-        r = np.asarray(reads, dtype=float)
+        done = self._block_arrays.get(index)
+        if done is None or len(done) != len(reads):   # convert only the reads that are new
+            new = np.asarray(reads[0 if done is None else len(done):], dtype=float)
+            done = new if done is None else np.concatenate([done, new])
+            self._block_arrays = {index: done}
+        r = done
         return np.cumsum((r[:, 0] - r[:, 1] * p0) / np.sqrt(r[:, 1] * p0 * (1 - p0)))
 
     def block_z(self, index: int) -> float | None:

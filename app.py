@@ -128,7 +128,6 @@ class Controller:
         self.live = None
         self.worker = None
         self._waiting = None          # (start time, delay, start arguments) of a delayed control session
-        self._last_poll = 0.0
         self._last_index = None
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
 
@@ -204,9 +203,7 @@ class Controller:
         if self.gui.mode != "session" or r is None:
             return
         now = clock.now()
-        if now - self._last_poll > 0.25:
-            self.live.poll()
-            self._last_poll = now
+        self.live.poll()   # every frame, so the trace grows smoothly; it only reads what is new
         st = r.state(now)
         sham = r.config.sham
         g = self.gui
@@ -267,6 +264,9 @@ class Controller:
         if runner is None:
             return
         self.gui.mode = "finishing"
+        report = self.gui.frame_report()
+        if report:
+            print(report, flush=True)
 
         def job():
             runner.stop(early=early)

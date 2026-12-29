@@ -70,6 +70,7 @@ class SineGUI:
         self.summary = ""
 
         # Session display state (set by the controller)
+        self.frames, self.frames_late, self.frame_ms_total, self.frame_ms_max = 0, 0, 0, 0
         self.mode = "idle"
         self.cue = ""
         self.cue_dim = False
@@ -151,6 +152,15 @@ class SineGUI:
         self.block_frac = 0.0
         self.tally = []
         self.flash_active = False
+        # Frame timing of the session display, reported when the session ends.
+        self.frames, self.frames_late, self.frame_ms_total, self.frame_ms_max = 0, 0, 0, 0
+
+    def frame_report(self):
+        """One line on how smoothly the session was drawn ("" before any frame)."""
+        if not self.frames or not self.frame_ms_total:
+            return ""
+        return (f"display: {1000 * self.frames / self.frame_ms_total:.1f} frames/s (target {self.fps}), "
+                f"{self.frames_late} of {self.frames} frames late, slowest {self.frame_ms_max} ms")
 
     # ------------------------------------------------------------------
     # Drawing (wave and colours unchanged from the original visualizer)
@@ -288,7 +298,7 @@ class SineGUI:
         box = rect.inflate(*pad)
         pygame.draw.rect(self.screen, self.theme.color("darkgray"), box)
         if selected:
-            pygame.draw.rect(self.screen, self.theme.color("highlight"), box, 3)
+            pygame.draw.rect(self.screen, self.theme.color("white"), box, 3)
         self.screen.blit(text, rect)
         return box
 
@@ -318,7 +328,7 @@ class SineGUI:
             boxes[name] = box
             x += w
         if chosen:
-            pygame.draw.rect(self.screen, self.theme.color("highlight"), chosen[0], 3, **chosen[1])
+            pygame.draw.rect(self.screen, self.theme.color("white"), chosen[0], 3, **chosen[1])
         return boxes
 
     def draw_idle_screen(self):
@@ -335,7 +345,7 @@ class SineGUI:
                                           cy - 45, self.small_font, pad=(36, 30)))
         self.draw_text(self.plan_text, gray, cx, cy + 4, align="center", font=self.small_font)
         if self.play:
-            note, color = "PLAY: results are saved, but not counted", self.theme.color("lightamber")
+            note, color = "PLAY: results are saved, but not counted", self.theme.color("white")
         elif self.sham:
             lo, hi = self.delay_minutes
             wait = f"starts by itself {lo:g}-{hi:g} min after Okay" if hi > 0 else "leave the room once it starts"
@@ -398,7 +408,7 @@ class SineGUI:
         t = time.time() - self.start_time
         alpha = 0.05
         self.smoothed_coherence = (1 - alpha) * self.smoothed_coherence + alpha * self.coherence
-        cue_color = self.theme.color("gray") if self.cue_dim else self.theme.color("highlight")
+        cue_color = self.theme.color("gray") if self.cue_dim else self.theme.color("white")
         if self.cue_center:
             # Rest and the countdowns have the screen to themselves: no line, no wave.
             bg, _ = self.frame_colors(cue_color)
@@ -417,11 +427,11 @@ class SineGUI:
             self.draw_text(self.feedback_text, self.theme.color("gray"), self.width - 10, self.height - 10,
                            "bottomright")
         if self.status:
-            self.draw_text(self.status, self.theme.color("lightamber"), self.width // 2, self.height - 10,
+            self.draw_text(self.status, self.theme.color("white"), self.width // 2, self.height - 10,
                            "center")
         armed = time.time() < self._stop_armed_until
         stop_label = "Tap again to stop" if armed else "Stop"
-        stop_rect = self.draw_text(stop_label, self.theme.color("lightamber" if armed else "gray"),
+        stop_rect = self.draw_text(stop_label, self.theme.color("white" if armed else "gray"),
                                    10, self.height - 10, "bottomleft")
         self.draw_tally_circles(self.tally, y=self.height - 30)
         self.buttons = {"stop": stop_rect.inflate(30, 30)}
@@ -525,7 +535,12 @@ class SineGUI:
                     for event in pygame.event.get():
                         self._handle_common(event)
                 pygame.display.flip()
-                self.clock.tick(self.fps)
+                frame_ms = self.clock.tick(self.fps)
+                if self.mode == "session":
+                    self.frames += 1
+                    self.frame_ms_total += frame_ms
+                    self.frame_ms_max = max(self.frame_ms_max, frame_ms)
+                    self.frames_late += frame_ms > 1500 / self.fps
         finally:
             if self.controller is not None:
                 self.controller.shutdown()

@@ -53,6 +53,10 @@ During a session:
 | Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
 
+Text and button outlines are white or gray. Only the trace, the wave and the tally circles use colour.
+
+**The display never slows the recording.** Recording runs in its own process and the display only reads the file it writes, so a slow screen costs smoothness, not data. The display aims for 30 frames a second. When a GUI session ends, the terminal prints how it did, for example `display: 29.8 frames/s (target 30), 3 of 23400 frames late, slowest 71 ms`.
+
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
 #### Displays
