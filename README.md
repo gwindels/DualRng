@@ -47,7 +47,7 @@ During a session:
 | Top left | The cue for the current active block: **AIM HIGH**, **AIM LOW** or **CONNECT**. |
 | Middle, before a block | For 3 seconds before each active block, a countdown that names it (`AIM HIGH in 3`). A session that opens with REST counts down `STARTING in 3` first, so the screen never looks stuck. |
 | Middle, during REST | A large, dimmed **REST** and nothing else: no line, no wave, no warning and no countdown, so there is nothing to watch for. |
-| Top right | Block progress (`Block 5/24`) |
+| Top right | Block progress (`Block 5/12`) |
 | Middle, during an active block | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
 | Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
@@ -61,7 +61,7 @@ If motion looks jerky on your screen, two options on `python app.py gui` are wor
 
 To start the GUI on the Pi's own screen from an SSH session, put `DISPLAY=:0` in front of the command: `DISPLAY=:0 python app.py gui`.
 
-**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (for p = 0.13, about 7:1), and how many active blocks went the intended way. It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
+**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (`Odds against chance: 7:1 (p = 0.13)`), and how many active blocks went the intended way. It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
 
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
@@ -106,7 +106,7 @@ python app.py scan --legacy data        # EXPLORATORY scan of the pre-2.0 sessio
 python app.py probe                     # check what the device actually sends (see "Hardware")
 ```
 
-The protocol options apply to `gui` and `run`: `--block-seconds` (default 30), `--gap-seconds` (default 3), `--blocks-per-label` (default 8 for intention, 12 for connection) and `--bits-per-read` (default 1024). The simulator options are `--sim-lean P1 P2`, `--sim-delta`, `--sim-rho` and `--sim-rate`.
+The protocol options apply to `gui` and `run`: `--block-seconds` (default 30), `--gap-seconds` (default 3), `--blocks-per-label` (default 4 for intention, 6 for connection) and `--bits-per-read` (default 1024). The simulator options are `--sim-lean P1 P2`, `--sim-delta`, `--sim-rho` and `--sim-rate`.
 
 ---
 
@@ -118,8 +118,10 @@ A session is a series of blocks. Each block is preceded by a short gap.
 
 | Session type | Labels | Default |
 |---|---|---|
-| Intention | AIM HIGH, AIM LOW, REST | 8 of each = 24 blocks x 30 s, ~13 min |
-| Connection | CONNECT, REST | 12 of each = 24 blocks x 30 s, ~13 min |
+| Intention | AIM HIGH, AIM LOW, REST | 4 of each = 12 blocks x 30 s, ~7 min |
+| Connection | CONNECT, REST | 6 of each = 12 blocks x 30 s, ~7 min |
+
+Twelve blocks keeps a session short enough to hold attention throughout. A shorter session is less sensitive by itself, but sessions combine in the report, so two 12-block sessions weigh about the same as one of 24. With 12 blocks every possible block order is checked exactly: 924 for connection and 34,650 for intention.
 
 Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block shows a countdown, a gap before REST already shows REST (the very first gap counts down instead), and no data from the gap is analyzed.
 
@@ -214,7 +216,7 @@ Every session that starts is recorded, including sessions that were stopped earl
 `exploratory.json` and the lower panel of `session.png` show a multi-scale scan. Its statistic is the largest standardized windowed sum of the session's measure over all window lengths (5–160 s) and all positions, using full windows only. Its null distribution comes from circular time shifts:
 
 - **Connection:** generator 2 is shifted against generator 1. Before scanning, z1·z2 is centered on its session mean, in the data and in every shifted copy. This matters because this device has a small steady coupling between its generators (see "Hardware"). A coupling that lasts all session isn't a local event, and without centering, the shifts would remove it from the null while it stayed in the data. Ordinary sessions would then look unusual: in a test with a steady coupling, the uncentered scan flagged 20% of null sessions instead of 5%.
-- **Intention:** the aim sequence is shifted against the data.
+- **Intention:** the aim sequence is shifted against the data, by any amount around the circle. (Connection skips short shifts; for intention that left too few distinct alignments in a short session and the scan raised too many false alarms, so `scan_version` 3 uses every shift.)
 
 This keeps each stream's own bias, drift and autocorrelation and breaks only their alignment. `p_scan` answers: "is there a stretch somewhere in this session that is more unusual than chance would give, at any time scale?" Use it to generate hypotheses for future pre-specified tests, not as evidence.
 

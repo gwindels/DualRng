@@ -377,7 +377,7 @@ def test_summary_gives_odds_against_chance():
     info = session_summary({**base, "primary": {"statistic": 0.02, "p": 0.133}}, hits=4, active_blocks=6)
     assert info["title"] == "Session complete"
     assert info["lines"] == ["Your generators moved together more during CONNECT than during REST.",
-                             "Odds against chance of this occurring naturally are 7:1 (p = 0.13)"]
+                             "Odds against chance: 7:1 (p = 0.13)"]
     assert info["tally"].endswith("4 of 6")
     assert info["note"] == "This session counts toward your results."
     less = session_summary({**base, "primary": {"statistic": -0.02, "p": 0.8}})

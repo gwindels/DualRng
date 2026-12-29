@@ -57,10 +57,13 @@ def test_intention_null_is_uniform(lean):
     assert abs(z.mean()) < 0.2 and 0.8 < z.std() < 1.2
 
 
-@pytest.mark.parametrize("lean", [(0.5, 0.5), HW_LEAN])
-def test_connection_null_is_uniform(lean):
-    res = run_many(small_config("connection"), SimModel(lean=lean), 400, seed=12)
-    assert all(r["method"] == "monte_carlo" for r in res)
+# The default (6 of each) is small enough to check every block order; 12 of each is not,
+# so it exercises the Monte Carlo path.
+@pytest.mark.parametrize("lean, per_label, method", [((0.5, 0.5), 0, "exact"), (HW_LEAN, 0, "exact"),
+                                                     (HW_LEAN, 12, "monte_carlo")])
+def test_connection_null_is_uniform(lean, per_label, method):
+    res = run_many(small_config("connection", blocks_per_label=per_label), SimModel(lean=lean), 400, seed=12)
+    assert all(r["method"] == method for r in res)
     assert_uniform([r["p"] for r in res], f"connection p, lean {lean}")
     assert_uniform([r["secondary_netvar"]["p"] for r in res], f"NetVar p, lean {lean}")
 
@@ -86,7 +89,8 @@ def expected_power(effect, se, df, tail, alpha=0.05):
 
 
 def test_intention_power_matches_expected_rate():
-    cfg = small_config("intention")
+    # The t approximation used for the expected rate needs more blocks than the default session has.
+    cfg = small_config("intention", blocks_per_label=8)
     reads_per_block = cfg.block_seconds * READS_PER_SECOND - 1  # one read straddles each edge
     bits_per_condition = cfg.blocks_per_label * reads_per_block * 2 * cfg.bits_per_read
     p = np.mean(HW_LEAN)
@@ -102,7 +106,7 @@ def test_intention_power_matches_expected_rate():
 
 
 def test_connection_power_matches_expected_rate():
-    cfg = small_config("connection")
+    cfg = small_config("connection", blocks_per_label=12)
     reads_per_block = cfg.block_seconds * READS_PER_SECOND - 1
     c = cfg.blocks_per_label * reads_per_block
     rho = 0.06

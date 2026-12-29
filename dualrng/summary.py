@@ -48,7 +48,7 @@ def session_summary(result: dict, hits: int | None = None, active_blocks: int = 
         info["lines"].append(f"{subject} {DIRECTION[(result.get('session_type'), stat > 0)]}")
     p_text = f"(p = {pv:.2f})" if pv >= 0.01 else f"(p = {pv:.4f})"
     if 0 < pv < 0.5:
-        info["lines"].append(f"Odds against chance of this occurring naturally are {odds_text(pv)} {p_text}")
+        info["lines"].append(f"Odds against chance: {odds_text(pv)} {p_text}")
     else:
         info["lines"].append(f"Chance does this more often than not {p_text}")
     if who != "sham" and hits is not None and active_blocks:
