@@ -90,11 +90,9 @@ class SineGUI:
 
         self.running = False
         self.start_time = time.time()
-        self.flash_active = False
-        self.flash_start_time = 0
-        self.flash_duration = 3      # total duration in seconds
-        self.flash_interval = 0.25   # flash every 0.25s
-        self.flash_color = self.theme.color("white")
+        self._last_draw = time.time()
+        self._alpha = 0.05            # this frame's smoothing step, set in draw_session
+        self.smoothed_aim = 0.0       # the trace's colour value, smoothed like the wave's
 
         # Precomputed interfering sine waves
         base_freq = 0.02
@@ -138,14 +136,8 @@ class SineGUI:
             pygame.mouse.set_visible(True)
             self.width, self.height = 800, 600
 
-    def trigger_flash(self, flash_color=None):
-        self.flash_active = True
-        self.flash_start_time = time.time()
-        self.flash_color = flash_color or self.theme.color("black")
-
     def add_tally(self, color):
         self.tally.append(color)
-        self.trigger_flash(color)
 
     def reset(self):
         self.start_time = time.time()
@@ -160,7 +152,7 @@ class SineGUI:
         self.aim = 0
         self.block_frac = 0.0
         self.tally = []
-        self.flash_active = False
+        self.smoothed_aim = 0.0
         # Frame timing of the session display, reported when the session ends.
         self.frames, self.frames_late, self.frame_ms_total, self.frame_ms_max = 0, 0, 0, 0
 
@@ -172,53 +164,44 @@ class SineGUI:
                 f"{self.frames_late} of {self.frames} frames late, slowest {self.frame_ms_max} ms")
 
     # ------------------------------------------------------------------
-    # Drawing (wave and colours unchanged from the original visualizer)
+    # Drawing. Shape and colour both change continuously with coherence, never in steps.
     def calculate_y(self, x, t, coherence):
         base_amp = (1.0 - coherence) * (self.height // 4)
         base_freq = 0.02
         y = math.sin(base_freq * x + t)
 
-        count = int(coherence * len(self.extra_waves))
-        for i in range(count):
-            freq, phase_scale, amp_scale = self.extra_waves[i]
-            y += math.sin(freq * x + t * phase_scale) * amp_scale
+        # Each extra wave fades in over its own fifth of the coherence range.
+        total = 1.0
+        level = coherence * len(self.extra_waves)
+        for i, (freq, phase_scale, amp_scale) in enumerate(self.extra_waves):
+            weight = min(1.0, level - i)
+            if weight <= 0:
+                break
+            y += weight * math.sin(freq * x + t * phase_scale) * amp_scale
+            total += weight
 
-        y /= (1 + count)
-        return int(self.height / 2 - y * base_amp)
+        y /= total
+        return self.height / 2 - y * base_amp
+
+    # Colour stops along the coherence scale; colours in between are blended.
+    COLOR_STOPS = ((0.15, "highlight"), (0.25, "lightamber"), (0.35, "yellow"), (0.45, "green"), (0.60, "heaven"))
 
     def coherence_color(self, coherence):
-        col = self.theme.color("highlight")
-        if coherence > 0.5:
-            col = self.theme.color("heaven")
-        elif coherence > 0.4:
-            col = self.theme.color("green")
-        elif coherence > 0.3:
-            col = self.theme.color("yellow")
-        elif coherence > 0.2:
-            col = self.theme.color("lightamber")
-        return col
-
-    def frame_colors(self, col):
-        """Background and foreground for this frame, including the tally flash."""
-        bg = self.theme.color("background")
-        if self.flash_active:
-            elapsed = time.time() - self.flash_start_time
-            if elapsed < self.flash_duration:
-                if int(elapsed / self.flash_interval) % 2 == 0:
-                    bg = self.flash_color
-                    col = self.theme.color("black")
-                else:
-                    bg = self.theme.color("white")
-            else:
-                self.flash_active = False
-        return bg, col
+        stops = self.COLOR_STOPS
+        if coherence <= stops[0][0]:
+            return self.theme.color(stops[0][1])
+        for (x0, name0), (x1, name1) in zip(stops, stops[1:]):
+            if coherence <= x1:
+                f = (coherence - x0) / (x1 - x0)
+                c0, c1 = self.theme.color(name0), self.theme.color(name1)
+                return tuple(round(a + (b - a) * f) for a, b in zip(c0, c1))
+        return self.theme.color(stops[-1][1])
 
     def draw_wave(self, t, coherence):
         col = self.coherence_color(coherence)
         if self.cue_dim:
             col = self.theme.color("darkgray")
-        bg, col = self.frame_colors(col)
-        self.screen.fill(bg)
+        self.screen.fill(self.theme.color("background"))
         step = 4
         prev_x = 0
         prev_y = self.calculate_y(0, t, coherence)
@@ -242,9 +225,10 @@ class SineGUI:
         aim_z = 0.0
         if trace is not None and len(trace) > 1:
             aim_z = self.aim * trace[-1] / math.sqrt(len(trace))
-        col = self.coherence_color(max(0.0, min(1.0, aim_z / 2.5)))
-        bg, col = self.frame_colors(col)
-        self.screen.fill(bg)
+        target = max(0.0, min(1.0, aim_z / 2.5))
+        self.smoothed_aim += self._alpha * (target - self.smoothed_aim)
+        col = self.coherence_color(self.smoothed_aim)
+        self.screen.fill(self.theme.color("background"))
         dim = self.theme.color("darkgray")
         pygame.draw.line(self.screen, dim, (left, mid), (right, mid), 2)
         if trace is None or len(trace) < 2:
@@ -415,13 +399,16 @@ class SineGUI:
 
     def draw_session(self):
         t = time.time() - self.start_time
-        alpha = 0.05
+        # Smoothing by elapsed time, so it looks the same at any frame rate (0.05 a frame at 30 fps).
+        now = time.time()
+        self._alpha = alpha = 1.0 - math.exp(-min(now - self._last_draw, 0.5) / 0.65)
+        self._last_draw = now
         self.smoothed_coherence = (1 - alpha) * self.smoothed_coherence + alpha * self.coherence
         cue_color = self.theme.color("gray") if self.cue_dim else self.theme.color("white")
         if self.cue_center:
             # Rest and the countdowns have the screen to themselves: no line, no wave.
-            bg, _ = self.frame_colors(cue_color)
-            self.screen.fill(bg)
+            self.screen.fill(self.theme.color("background"))
+            self.smoothed_aim = 0.0   # the next block's line starts from the base colour
             font = self.rest_font if self.cue_center == "rest" else self.big_font
             self.draw_text(self.cue, cue_color, self.width // 2, self.height // 2, "center", font=font)
         else:
