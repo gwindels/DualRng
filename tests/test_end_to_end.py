@@ -279,7 +279,7 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
     assert meta["instructions"].endswith("Takes about 1 minute.")
     # Whatever the first block is, the session opens with a countdown in the middle.
     first, _, where = cues[0]
-    assert where == "countdown" and first.startswith(("STARTING: ", "AIM HIGH in ", "AIM LOW in "))
+    assert where == "countdown" and first.startswith(("STARTING in ", "AIM HIGH in ", "AIM LOW in "))
     for cue, dim, where in cues:
         if cue == "REST":                        # quiet, alone in the middle, no countdown
             assert dim and where == "rest"
@@ -287,7 +287,7 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
             assert not dim and where == ""
         else:
             assert dim and where == "countdown"
-            assert cue.rsplit(" ", 1)[0] in ("STARTING:", "AIM HIGH in", "AIM LOW in")
+            assert cue.rsplit(" ", 1)[0] in ("STARTING in", "AIM HIGH in", "AIM LOW in")
             assert cue.rsplit(" ", 1)[1].isdigit()
     shown = {c for c, _, _ in cues}
     assert "REST" in shown and any(" in " in c for c in shown)

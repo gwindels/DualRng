@@ -114,7 +114,7 @@ def gap_cue(st: dict) -> tuple:
     if st["label"] != "REST":
         return f"{st['cue']} in {n}", "countdown"
     if st["index"] == 0:
-        return f"STARTING: {n}", "countdown"
+        return f"STARTING in {n}", "countdown"
     return st["cue"], "rest"
 
 

@@ -45,7 +45,7 @@ During a session:
 | Where | What |
 |---|---|
 | Top left | The cue for the current active block: **AIM HIGH**, **AIM LOW** or **CONNECT**. |
-| Middle, before a block | For 3 seconds before each active block, a countdown that names it (`AIM HIGH in 3`). A session that opens with REST counts down `STARTING: 3` first, so the screen never looks stuck. |
+| Middle, before a block | For 3 seconds before each active block, a countdown that names it (`AIM HIGH in 3`). A session that opens with REST counts down `STARTING in 3` first, so the screen never looks stuck. |
 | Middle, during REST | A large, dimmed **REST** and nothing else: no line, no wave, no warning and no countdown, so there is nothing to watch for. |
 | Top right | Block progress (`Block 5/24`) |
 | Middle, during an active block | Live feedback: the **trace** or the **wave** (see "Displays" below) |
