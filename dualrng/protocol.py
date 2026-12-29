@@ -47,7 +47,9 @@ DEFAULT_TAIL = {
     "connection": "two-sided",  # coherence could appear as positive or negative coupling
 }
 
-DEFAULT_BLOCKS_PER_LABEL = {"intention": 8, "connection": 12}
+# 12 blocks a session (about 7 minutes): short enough to hold attention throughout.
+# Sessions combine in the report, so more short sessions lose nothing overall.
+DEFAULT_BLOCKS_PER_LABEL = {"intention": 4, "connection": 6}
 
 # What the participant sees during blocks. Part of the protocol (and its hash),
 # so sessions run with different displays are never pooled unknowingly.

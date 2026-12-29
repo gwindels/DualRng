@@ -166,7 +166,7 @@ def test_gui_stop_button_saves_session(tmp_path, gui_env):
         press(gui, click, "stop")                 # arms
         time.sleep(0.3)
         press(gui, click, "stop")                 # confirms
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         assert "Connection" in gui.summary
         gui.running = False
 
@@ -213,7 +213,7 @@ def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
-        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        back_to_idle(gui, click, timeout=60)
         assert "play, not counted" in gui.summary and "sessions-play/" in gui.summary
         gui.running = False
 
@@ -261,25 +261,38 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
         time.sleep(1)
         assert os.listdir(tmp_path) == []        # no session exists yet
         press(gui, click, "back")
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
         while gui.mode == "session":
-            if gui.cue and (not cues or cues[-1] != (gui.cue, gui.cue_dim)):
-                cues.append((gui.cue, gui.cue_dim))
+            seen = (gui.cue, gui.cue_dim, gui.cue_center)
+            if gui.cue and (not cues or cues[-1] != seen):
+                cues.append(seen)
             time.sleep(0.02)
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         gui.running = False
 
     _run_gui(tmp_path, script)
     meta = json.load(open(os.path.join(only_session(tmp_path), "meta.json")))
     assert "use your intention to move the line up or down" in meta["instructions"]
     assert meta["instructions"].endswith("Takes about 1 minute.")
-    shown = {c for c, _ in cues}
-    assert shown <= {"AIM HIGH", "AIM LOW", "REST", "GET READY: AIM HIGH", "GET READY: AIM LOW"}
-    assert "REST" in shown and any(c.startswith("GET READY") for c in shown)
-    assert ("REST", False) not in cues           # rest is always quiet, never lit up
+    # Whatever the first block is, the session opens with a countdown in the middle.
+    first, _, where = cues[0]
+    assert where == "countdown" and first.startswith(("STARTING in ", "AIM HIGH in ", "AIM LOW in "))
+    for cue, dim, where in cues:
+        if cue == "REST":                        # quiet, alone in the middle, no countdown
+            assert dim and where == "rest"
+        elif cue in ("AIM HIGH", "AIM LOW"):     # the block itself: cue in the corner, line showing
+            assert not dim and where == ""
+        else:
+            assert dim and where == "countdown"
+            assert cue.rsplit(" ", 1)[0] in ("STARTING in", "AIM HIGH in", "AIM LOW in")
+            assert cue.rsplit(" ", 1)[1].isdigit()
+    shown = {c for c, _, _ in cues}
+    assert "REST" in shown and any(" in " in c for c in shown)
+    starting = [i for i, (c, _, _) in enumerate(cues) if c.startswith("STARTING")]
+    assert all(cues[i + 1][0].startswith(("STARTING", "REST")) for i in starting)
 
 
 def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
@@ -289,7 +302,7 @@ def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "waiting")
         press(gui, click, "cancel")              # changed my mind: nothing may be left behind
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         assert os.listdir(tmp_path) == [] and "cancelled" in gui.summary
         press(gui, click, "start")
         press(gui, click, "okay")
@@ -297,7 +310,7 @@ def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
         time.sleep(1.5)
         assert gui.mode == "waiting" and os.listdir(tmp_path) == []   # not recording yet
         assert _wait(lambda: gui.mode == "session", timeout=10)        # starts with nobody touching it
-        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        back_to_idle(gui, click, timeout=60)
         gui.running = False
 
     _run_gui(tmp_path, script, control_delay=("2", "3"))
@@ -321,7 +334,7 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
         assert _wait(lambda: gui.trace is not None and len(gui.trace) > 5 and gui.aim != 0, timeout=20)
         seen["aim"] = gui.aim
         seen["frac"] = gui.block_frac
-        assert _wait(lambda: gui.mode == "idle", timeout=60)  # session runs to completion
+        back_to_idle(gui, click, timeout=60)  # session runs to completion
         gui.running = False
 
     _run_gui(tmp_path, script)
@@ -331,6 +344,15 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
     assert meta["config"]["feedback"] == "trace" and meta["status"] == "complete"
     rows = ledger_rows(tmp_path)
     assert len(rows) == 1 and rows[0]["feedback"] == "trace"
+
+
+def back_to_idle(gui, click, timeout=30):
+    """Wait for the start screen, tapping Okay on a session's summary screen on the way."""
+    assert _wait(lambda: gui.mode in ("summary", "idle"), timeout=timeout)
+    if gui.mode == "summary":
+        assert gui.summary_info["title"] and gui.summary_info["note"]
+        press(gui, click, "okay")
+    assert _wait(lambda: gui.mode == "idle")
 
 
 def press(gui, click, name, timeout=10):
@@ -346,3 +368,55 @@ def test_gui_close_display_is_idempotent(gui_env):
     g = SineGUI(fullscreen=False)
     g._close_display()
     g._close_display()  # the original bug: AttributeError on _closed
+
+
+def test_summary_gives_odds_against_chance():
+    from dualrng.summary import odds_text, session_summary
+    assert odds_text(0.133) == "7:1" and odds_text(0.05) == "19:1" and odds_text(0.0005) == "1,999:1"
+    base = {"session_type": "connection", "condition": "real", "status": "complete"}
+    info = session_summary({**base, "primary": {"statistic": 0.02, "p": 0.133}}, hits=4, active_blocks=6)
+    assert info["title"] == "Session complete"
+    assert info["lines"] == ["Your generators moved together more during CONNECT than during REST.",
+                             "Odds against chance: 7:1 (p = 0.13)"]
+    assert info["tally"] == "Blocks together: 4, apart: 0, of 6"
+    assert info["note"] == "This session counts toward your results."
+    less = session_summary({**base, "primary": {"statistic": -0.02, "p": 0.8}})
+    assert "less during CONNECT" in less["lines"][0] and "more often than not" in less["lines"][1]
+    sham = session_summary({**base, "condition": "sham", "primary": {"statistic": 0.01, "p": 0.3}}, 0, 0)
+    assert sham["lines"][0].startswith("The generators") and not sham["tally"]
+    play = session_summary({**base, "play": True, "status": "stopped", "primary": None})
+    assert play["title"].endswith("stopped early") and "not counted" in play["note"]
+    assert play["lines"] == ["Not enough was recorded for a result."]
+    assert session_summary({**base, "primary": None})["note"] == "Nothing is added to your results."
+
+
+def test_connection_feedback_is_measured_from_the_usual_coupling(gui_env):
+    """Independent generators are *more* together than this hardware usually is, so the live
+    value must come out positive by the built-in coupling, and the colours must follow the sign."""
+    import numpy as np
+    from dualrng import live
+    plan = [{"index": 0, "label": "REST", "start": 0.0, "end": 10.0},
+            {"index": 1, "label": "CONNECT", "start": 10.0, "end": 40.0}]
+    rng = np.random.default_rng(4)
+    zs = []
+    for _ in range(40):
+        lf = live.LiveFeedback("/nonexistent", "connection", plan)
+        assert lf.usual_coupling() == live.HARDWARE_COUPLING
+        for k in range(4000):
+            t = k * 0.01
+            lf._add(t, t + 0.009, 1024, int(rng.binomial(1024, 0.486)), int(rng.binomial(1024, 0.503)))
+        assert lf.block_z(0) is None                       # REST blocks show nothing
+        zs.append(lf.block_z(1))
+    expect = -live.HARDWARE_COUPLING * np.sqrt(3000)       # about +1.0
+    assert abs(np.mean(zs) - expect) < 0.5 and 0.7 < np.std(zs) < 1.3
+
+    from app import tally_color
+    from sine_gui import SineGUI
+    g = SineGUI(fullscreen=False)
+    gray, white, violet = g.theme.color("gray"), g.theme.color("white"), g.theme.color("lightviolet")
+    assert g.coherence_color(0.0) == gray
+    assert g.coherence_color(1.0) == white and g.coherence_color(-1.0) == violet
+    assert g.calculate_y(100, 1.0, 0.8) == g.calculate_y(100, 1.0, -0.8)   # same shape either way
+    assert tally_color(g.theme, 1.2) == g.theme.color("orange")
+    assert tally_color(g.theme, -1.2) == g.theme.color("blue")
+    assert tally_color(g.theme, -2.5) == violet

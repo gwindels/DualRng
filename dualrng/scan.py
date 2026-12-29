@@ -18,6 +18,16 @@ autocorrelation) and breaks only their alignment:
   coupling departs from the session's usual level.
 * intention:  u = aim * z, with aim = +1 (HIGH), -1 (LOW), 0 otherwise and z the
   pooled per-read deviation; the aim sequence is shifted against the data.
+
+Which shifts are used differs, for a reason. Connection skips shifts shorter
+than the longest window, so a real stretch of coupling is not half-kept in the
+null; that is safe because z1 * z2 changes completely with any shift. The aim
+sequence does not: it is constant over a whole block, so nearby shifts give
+nearly the same value. Leaving out the shifts near zero then leaves a null made
+of a few near-copies that the observed alignment is not part of, and the scan
+raises too many false alarms, badly so in a short session. Intention therefore
+draws from every shift of the circle, which makes the observed alignment one
+of an exchangeable set and the p-value exact under the null.
 """
 from __future__ import annotations
 
@@ -33,7 +43,8 @@ LABEL = "EXPLORATORY - not a pre-specified test; not part of the ledger"
 
 # Bumped whenever the scan statistic changes, and stored with every result.
 # 2: connection measure centered on its session mean.
-SCAN_VERSION = 2
+# 3: intention null drawn from every circular shift (was: only shifts longer than the longest window).
+SCAN_VERSION = 3
 
 
 def _standardize(x: np.ndarray) -> np.ndarray:
@@ -88,10 +99,11 @@ def run_scan(kind: str, a: np.ndarray, b: np.ndarray, window_seconds, read_secon
         min_shift = max(1, n // 4)
     null = np.empty(n_shifts)
     for j in range(n_shifts):
-        k = int(rng.integers(min_shift, n - min_shift + 1))
         if kind == "connection":
+            k = int(rng.integers(min_shift, n - min_shift + 1))
             null[j] = _scan(_centered(z1 * np.roll(z2, k)), windows)[0]
         else:
+            k = int(rng.integers(1, n))
             null[j] = _scan(np.roll(aim, k) * z, windows)[0]
     M, w, i = obs
     out = {

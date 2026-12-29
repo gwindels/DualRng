@@ -44,12 +44,24 @@ During a session:
 
 | Where | What |
 |---|---|
-| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. For 3 seconds before each active block it shows **GET READY** with the coming cue. REST is dimmed and gives no warning or countdown, so there is nothing to watch for. |
-| Top right | Block progress (`Block 5/24`) |
-| Middle | Live feedback: the **trace** or the **wave** (see "Displays" below) |
+| Top left | The cue for the current active block: **AIM HIGH**, **AIM LOW** or **CONNECT**. |
+| Middle, before a block | For 3 seconds before each active block, a countdown that names it (`AIM HIGH in 3`). A session that opens with REST counts down `STARTING in 3` first, so the screen never looks stuck. |
+| Middle, during REST | A large, dimmed **REST** and nothing else: no line, no wave, no warning and no countdown, so there is nothing to watch for. |
+| Top right | Block progress (`Block 5/12`) |
+| Middle, during an active block | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
-| Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
+| Bottom center | Circles for completed blocks that stood out (beyond 1 on the live scale). Warm colours mean the intended way: orange > 1, yellow > 1.645, white > 2.33. In connection sessions, blocks where the generators moved apart get cool colours on the same steps: blue, light blue, light violet. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
+
+Text and button outlines are white or gray. Only the trace, the wave and the tally circles use colour. Colour and wave shape change gradually, never in steps, and nothing flashes between blocks: a block that went the intended way just adds its circle.
+
+**The display never slows the recording.** Recording runs in its own process and the display only reads the file it writes, so a slow screen costs smoothness, not data. The display aims for 30 frames a second. When a GUI session ends, the terminal prints how it did, for example `display: 29.8 frames/s (target 30), 3 of 23400 frames late, slowest 71 ms`.
+
+If motion looks jerky on your screen, two options on `python app.py gui` are worth trying: `--fps 60` draws twice as often, and `--vsync` draws in step with the screen's refresh. Neither changes what is recorded.
+
+To start the GUI on the Pi's own screen from an SSH session, put `DISPLAY=:0` in front of the command: `DISPLAY=:0 python app.py gui`.
+
+**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (`Odds against chance: 7:1 (p = 0.13)`), and how many active blocks stood out (for connection: how many together and how many apart). It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
 
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
@@ -60,12 +72,12 @@ A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wav
 - **What the line shows:** it is the block's *cumulative deviation*. Each read moves it up if that read had more 1s than the generators' usual lean (estimated from REST blocks), and down if fewer. Up always means more 1s.
 - **The arrow** on the right shows the aim: up for AIM HIGH, down for AIM LOW.
 - **The gray curves** show where chance alone keeps the line 95% of the time (±1.96 √reads). A line that runs outside them in the aimed direction is doing something chance rarely does.
-- **Colours** follow the same palette as the wave. The line goes from amber through yellow and green to pale gold as the block moves further the aimed way.
-- **Between blocks and in REST blocks,** only the centre line shows.
+- **Colours** follow the same scale as the wave. The line starts gray and goes through orange and yellow to white as the block moves further the aimed way, or through blue to light violet as it moves the other way.
+- **Between blocks and in REST blocks,** the line is not shown.
 
 This is the classic display for RNG intention work, the same idea as the Global Consciousness Project's cumulative deviation graphs.
 
-**Wave (connection).** This is the original sine-wave visual. It grows calmer, flatter and brighter as the current block's measure rises. It suits connection sessions, where the goal is coherence rather than a direction. Intention sessions always use the trace, because a wave has no up or down to aim at.
+**Wave (connection).** This is the original sine-wave visual. It grows calmer and flatter as the generators' coupling departs from its usual level, in either direction, and the colour says which: gray at the usual level, then orange, yellow and white as they move **together** more than usual, or blue, light blue and light violet as they move **apart** more than usual. Both directions are shown because which one connection produces, if either, is an open question. Intention sessions always use the trace, because a wave has no up or down to aim at.
 
 The display is part of the protocol. It is saved in `meta.json` and the ledger (`feedback` column: `trace`, `wave`, `text` for headless runs, `none` for sham), and it changes the config hash. The report shows results by display whenever more than one display has been used, so sessions run differently are never pooled unknowingly.
 
@@ -94,7 +106,7 @@ python app.py scan --legacy data        # EXPLORATORY scan of the pre-2.0 sessio
 python app.py probe                     # check what the device actually sends (see "Hardware")
 ```
 
-The protocol options apply to `gui` and `run`: `--block-seconds` (default 30), `--gap-seconds` (default 3), `--blocks-per-label` (default 8 for intention, 12 for connection) and `--bits-per-read` (default 1024). The simulator options are `--sim-lean P1 P2`, `--sim-delta`, `--sim-rho` and `--sim-rate`.
+The protocol options apply to `gui` and `run`: `--block-seconds` (default 30), `--gap-seconds` (default 3), `--blocks-per-label` (default 4 for intention, 6 for connection) and `--bits-per-read` (default 1024). The simulator options are `--sim-lean P1 P2`, `--sim-delta`, `--sim-rho` and `--sim-rate`.
 
 ---
 
@@ -106,10 +118,12 @@ A session is a series of blocks. Each block is preceded by a short gap.
 
 | Session type | Labels | Default |
 |---|---|---|
-| Intention | AIM HIGH, AIM LOW, REST | 8 of each = 24 blocks x 30 s, ~13 min |
-| Connection | CONNECT, REST | 12 of each = 24 blocks x 30 s, ~13 min |
+| Intention | AIM HIGH, AIM LOW, REST | 4 of each = 12 blocks x 30 s, ~7 min |
+| Connection | CONNECT, REST | 6 of each = 12 blocks x 30 s, ~7 min |
 
-Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block tells the person to get ready, a gap before REST already shows REST, and no data from the gap is analyzed.
+Twelve blocks keeps a session short enough to hold attention throughout. A shorter session is less sensitive by itself, but sessions combine in the report, so two 12-block sessions weigh about the same as one of 24. With 12 blocks every possible block order is checked exactly: 924 for connection and 34,650 for intention.
+
+Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block shows a countdown, a gap before REST already shows REST (the very first gap counts down instead), and no data from the gap is analyzed.
 
 ### What is fixed before the session starts
 
@@ -181,7 +195,7 @@ Because the labels were assigned to blocks at random, the null hypothesis ("labe
 The GUI shows the session's own measure on the current block:
 
 - **Intention:** the z of the block's proportion of 1s, compared with the lean estimated from REST blocks so far (before the first REST block: all other data so far, never the block being shown). The number at bottom right is the trace's current height divided by √reads, so up is positive. The tally circles and colours are signed by the aim, so they always mean "the way you are aiming".
-- **Connection:** the sum of `z1*z2` over the block divided by √(reads in the block).
+- **Connection:** the sum over the block of `z1*z2` minus the generators' usual coupling, divided by √(reads in the block). Positive is together, negative is apart. The usual coupling is the long-run figure for this unit (r = −0.019, `HARDWARE_COUPLING` in `dualrng/live.py`) blended with the session's own REST reads so far. Without it, the built-in coupling alone would put every 30-second block about one unit negative.
 
 Live feedback is not the result. The confirmatory p comes from the permutation test after the session.
 
@@ -202,7 +216,7 @@ Every session that starts is recorded, including sessions that were stopped earl
 `exploratory.json` and the lower panel of `session.png` show a multi-scale scan. Its statistic is the largest standardized windowed sum of the session's measure over all window lengths (5–160 s) and all positions, using full windows only. Its null distribution comes from circular time shifts:
 
 - **Connection:** generator 2 is shifted against generator 1. Before scanning, z1·z2 is centered on its session mean, in the data and in every shifted copy. This matters because this device has a small steady coupling between its generators (see "Hardware"). A coupling that lasts all session isn't a local event, and without centering, the shifts would remove it from the null while it stayed in the data. Ordinary sessions would then look unusual: in a test with a steady coupling, the uncentered scan flagged 20% of null sessions instead of 5%.
-- **Intention:** the aim sequence is shifted against the data.
+- **Intention:** the aim sequence is shifted against the data, by any amount around the circle. (Connection skips short shifts; for intention that left too few distinct alignments in a short session and the scan raised too many false alarms, so `scan_version` 3 uses every shift.)
 
 This keeps each stream's own bias, drift and autocorrelation and breaks only their alignment. `p_scan` answers: "is there a stretch somewhere in this session that is more unusual than chance would give, at any time scale?" Use it to generate hypotheses for future pre-specified tests, not as evidence.
 
@@ -258,7 +272,7 @@ The recorder is a separate process. It reads the device continuously, with no sl
 
 - **MODE_RAW_BIN works exactly as documented.** There were 0 resyncs and 0 discarded bytes. It runs at about 117,000 samples per second per generator, which is about 114–118 paired reads per second at the default 1,024 bits per read. 10-bit means are 525 and 524, with SDs of 81 and 75, within the vendor's range.
 - **The LSB leans differ by generator.** Generator 1 sits at p(1) ≈ 0.483, about 10 standard errors from 0.5, and it was the same in a later session (0.484 from REST blocks). Generator 2 is close to 0.5 (0.503 in the probe, 0.500 in the session). The statistics handle this by design; see "LSB bias" above.
-- **The generators are slightly coupled.** The correlation between the two generators' LSBs is r ≈ −0.011, about 3.4 standard errors from zero. This is plausibly crosstalk, since the two samples are taken next to each other in each packet. A steady coupling cancels in the confirmatory connection statistic (it is present in both CONNECT and REST). The exploratory scan centers it out. Sham sessions will measure it more precisely over time.
+- **The generators are slightly coupled.** The correlation between the two generators' LSBs was r ≈ −0.011 in the first probe, and r = −0.019 ± 0.002 pooled over six later sessions (about 190,000 reads). This is plausibly crosstalk, since the two samples are taken next to each other in each packet. A steady coupling cancels in the confirmatory connection statistic (it is present in both CONNECT and REST). The exploratory scan centers it out. Sham sessions will measure it more precisely over time.
 - **MODE_UNWHITENED** is ASCII, comma-separated, with values from 119 to 392 centered on 256 and no minus signs. Even and odd positions are statistically identical, so there's no evidence it alternates two generators, though identical generators would look the same. A centre of 256 with no negatives hints at a difference of the two generators shifted by 256, but the spread is too small for a plain difference of the RAW_BIN samples. Its format is still undetermined; it isn't used.
 
 ### Other judgment calls

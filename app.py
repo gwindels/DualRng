@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import secrets
 import signal
@@ -35,6 +36,7 @@ from dualrng.instructions import as_text, instructions  # noqa: E402
 from dualrng.live import LiveFeedback  # noqa: E402
 from dualrng.protocol import ProtocolConfig  # noqa: E402
 from dualrng.session import SessionRunner  # noqa: E402
+from dualrng.summary import session_summary  # noqa: E402
 
 DEFAULT_BASE = os.path.join(ROOT, "sessions")
 
@@ -78,15 +80,9 @@ def source_spec(args) -> dict:
 
 
 def tally_color(theme, z: float):
-    # Same palette as the old NetVar categories, indexed by how unusual the block was.
-    defs = theme.get_nvar_def()
-    if z > 3.09:
-        return defs[4][3]
-    if z > 2.33:
-        return defs[3][3]
-    if z > 1.645:
-        return defs[2][3]
-    return defs[1][3]
+    """Same colours as the wave: warm for the intended way, cool for the other, brighter when stronger."""
+    names = ("orange", "brightyellow", "white") if z > 0 else ("blue", "lightblue", "lightviolet")
+    return theme.color(names[(abs(z) > 1.645) + (abs(z) > 2.33)])
 
 
 def short_summary(result: dict, session_dir: str) -> str:
@@ -102,6 +98,21 @@ def short_summary(result: dict, session_dir: str) -> str:
 # GUI controller
 # ----------------------------------------------------------------------
 
+def gap_cue(st: dict) -> tuple:
+    """What the screen shows in the gap before a block: (text, where).
+
+    An active block gets a countdown that names it. Going into REST there is
+    nothing to get ready for, so REST shows right away; only at the very start
+    of a session does it get a countdown, so the screen never looks stuck.
+    """
+    n = max(1, math.ceil(st["until"]))
+    if st["label"] != "REST":
+        return f"{st['cue']} in {n}", "countdown"
+    if st["index"] == 0:
+        return f"STARTING in {n}", "countdown"
+    return st["cue"], "rest"
+
+
 class Controller:
     """Owns the session; the GUI calls tick() every frame and start/stop on taps."""
 
@@ -112,8 +123,9 @@ class Controller:
         self.live = None
         self.worker = None
         self._waiting = None          # (start time, delay, start arguments) of a delayed control session
-        self._last_poll = 0.0
         self._last_index = None
+        self._active_done = 0         # active (non-REST) blocks finished in this session
+        self._apart = 0               # of the tally circles, how many were "apart" blocks
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
 
     def selection_changed(self, session_type, sham, feedback=""):
@@ -167,6 +179,8 @@ class Controller:
                 return
             self.live = LiveFeedback(runner.dir, cfg.session_type, runner.plan)
             self._last_index = None
+            self._active_done = 0
+            self._apart = 0
             self.runner = runner
             self.gui.mode = "session"
 
@@ -177,7 +191,7 @@ class Controller:
         z = self.live.block_z(index)
         if z is None:
             return None
-        return z if self.runner.config.session_type == "intention" else abs(z)
+        return z
 
     def tick(self):
         if self.gui.mode == "waiting" and self._waiting is not None and clock.now() >= self._waiting[0]:
@@ -188,9 +202,7 @@ class Controller:
         if self.gui.mode != "session" or r is None:
             return
         now = clock.now()
-        if now - self._last_poll > 0.25:
-            self.live.poll()
-            self._last_poll = now
+        self.live.poll()   # every frame, so the trace grows smoothly; it only reads what is new
         st = r.state(now)
         sham = r.config.sham
         g = self.gui
@@ -205,20 +217,20 @@ class Controller:
         if st["phase"] == "gap" and self._last_index is not None:
             self._close_block()
         g.progress = f"Block {idx + 1}/{n}"
-        g.trace, g.aim = None, 0
+        g.trace, g.aim, g.cue_center = None, 0, ""
         if sham:
             g.cue, g.cue_dim, g.feedback_text, g.coherence = "CONTROL", True, "", 0.0
         elif st["phase"] == "gap":
-            # Going into REST there is nothing to get ready for, so rest starts right away.
-            g.cue = st["cue"] if st["label"] == "REST" else f"GET READY: {st['cue']}"
+            g.cue, g.cue_center = gap_cue(st)
             g.cue_dim, g.feedback_text, g.coherence = True, "", 0.0
         else:
             self._last_index = idx
             g.cue, g.cue_dim = st["cue"], st["label"] == "REST"
+            g.cue_center = "rest" if st["label"] == "REST" else ""
             v = self._block_value(idx)
             raw = self.live.block_z(idx)
             g.feedback_text = "" if raw is None else f"z {raw:+.2f}"
-            g.coherence = 0.0 if v is None else max(0.0, min(1.0, v / 2.5))
+            g.coherence = 0.0 if v is None else max(-1.0, min(1.0, v / 2.5))
             aim = {"HIGH": 1, "LOW": -1}.get(st["label"], 0)
             if g.display == "trace" and aim:
                 g.trace, g.aim = self.live.block_trace(idx), aim
@@ -239,7 +251,13 @@ class Controller:
             return
         self.live.poll()
         v = self._block_value(idx)
-        if v is not None and v > 1.0:
+        if self.runner.plan[idx]["label"] != "REST":
+            self._active_done += 1
+        # Intention counts blocks that went the aimed way. Connection counts both
+        # directions and colours them apart: together (warm) or apart (cool).
+        both = self.runner.config.session_type == "connection"
+        if v is not None and (v > 1.0 or (both and v < -1.0)):
+            self._apart += v < 0
             self.gui.add_tally(tally_color(self.gui.theme, v))
 
     def stop(self):
@@ -251,15 +269,21 @@ class Controller:
         if runner is None:
             return
         self.gui.mode = "finishing"
+        active_done, apart = self._active_done, self._apart
+        report = self.gui.frame_report()
+        if report:
+            print(report, flush=True)
 
         def job():
             runner.stop(early=early)
             try:
                 result = runner.finalize()
                 self.gui.summary = short_summary(result, runner.dir)
+                self.gui.summary_info = session_summary(result, len(self.gui.tally) - apart, active_done, apart)
+                self.gui.mode = "summary"
             except Exception as e:
                 self.gui.summary = f"Analysis failed ({e}); data saved in {runner.dir}"
-            self.gui.mode = "idle"
+                self.gui.mode = "idle"
 
         self.worker = threading.Thread(target=job, daemon=False)
         self.worker.start()
@@ -281,7 +305,7 @@ class Controller:
 def cmd_gui(args):
     from sine_gui import SineGUI
 
-    gui = SineGUI(fullscreen=not args.windowed)
+    gui = SineGUI(fullscreen=not args.windowed, fps=args.fps, vsync=args.vsync)
     controller = Controller(gui, args)
     gui.controller = controller
 
@@ -431,6 +455,9 @@ def main(argv=None):
     p = sub.add_parser("gui", help="fullscreen GUI")
     add_session_args(p)
     p.add_argument("--windowed", action="store_true")
+    p.add_argument("--fps", type=int, default=30, help="frames per second the display aims for")
+    p.add_argument("--vsync", action="store_true",
+                   help="draw in step with the screen's refresh (fullscreen only; try it if motion looks jerky)")
     p.add_argument("--control-delay", type=float, nargs=2, default=(600, 1200), metavar=("MIN", "MAX"),
                    help="seconds a control session waits before starting by itself, chosen at random "
                         "in this range (default 600 1200; 0 0 starts at once)")
