@@ -36,6 +36,7 @@ from dualrng.instructions import as_text, instructions  # noqa: E402
 from dualrng.live import LiveFeedback  # noqa: E402
 from dualrng.protocol import ProtocolConfig  # noqa: E402
 from dualrng.session import SessionRunner  # noqa: E402
+from dualrng.summary import session_summary  # noqa: E402
 
 DEFAULT_BASE = os.path.join(ROOT, "sessions")
 
@@ -129,6 +130,7 @@ class Controller:
         self.worker = None
         self._waiting = None          # (start time, delay, start arguments) of a delayed control session
         self._last_index = None
+        self._active_done = 0         # active (non-REST) blocks finished in this session
         self.selection_changed(gui.session_type, gui.sham, gui.chosen_feedback())
 
     def selection_changed(self, session_type, sham, feedback=""):
@@ -182,6 +184,7 @@ class Controller:
                 return
             self.live = LiveFeedback(runner.dir, cfg.session_type, runner.plan)
             self._last_index = None
+            self._active_done = 0
             self.runner = runner
             self.gui.mode = "session"
 
@@ -252,6 +255,8 @@ class Controller:
             return
         self.live.poll()
         v = self._block_value(idx)
+        if self.runner.plan[idx]["label"] != "REST":
+            self._active_done += 1
         if v is not None and v > 1.0:
             self.gui.add_tally(tally_color(self.gui.theme, v))
 
@@ -264,6 +269,7 @@ class Controller:
         if runner is None:
             return
         self.gui.mode = "finishing"
+        active_done = self._active_done
         report = self.gui.frame_report()
         if report:
             print(report, flush=True)
@@ -273,9 +279,11 @@ class Controller:
             try:
                 result = runner.finalize()
                 self.gui.summary = short_summary(result, runner.dir)
+                self.gui.summary_info = session_summary(result, len(self.gui.tally), active_done)
+                self.gui.mode = "summary"
             except Exception as e:
                 self.gui.summary = f"Analysis failed ({e}); data saved in {runner.dir}"
-            self.gui.mode = "idle"
+                self.gui.mode = "idle"
 
         self.worker = threading.Thread(target=job, daemon=False)
         self.worker.start()

@@ -166,7 +166,7 @@ def test_gui_stop_button_saves_session(tmp_path, gui_env):
         press(gui, click, "stop")                 # arms
         time.sleep(0.3)
         press(gui, click, "stop")                 # confirms
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         assert "Connection" in gui.summary
         gui.running = False
 
@@ -213,7 +213,7 @@ def test_gui_play_session_is_saved_but_never_counted(tmp_path, gui_env):
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
-        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        back_to_idle(gui, click, timeout=60)
         assert "play, not counted" in gui.summary and "sessions-play/" in gui.summary
         gui.running = False
 
@@ -261,7 +261,7 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
         time.sleep(1)
         assert os.listdir(tmp_path) == []        # no session exists yet
         press(gui, click, "back")
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         press(gui, click, "start")
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "session")
@@ -270,7 +270,7 @@ def test_gui_instructions_come_before_anything_is_recorded(tmp_path, gui_env):
             if gui.cue and (not cues or cues[-1] != seen):
                 cues.append(seen)
             time.sleep(0.02)
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         gui.running = False
 
     _run_gui(tmp_path, script)
@@ -302,7 +302,7 @@ def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
         press(gui, click, "okay")
         assert _wait(lambda: gui.mode == "waiting")
         press(gui, click, "cancel")              # changed my mind: nothing may be left behind
-        assert _wait(lambda: gui.mode == "idle")
+        back_to_idle(gui, click)
         assert os.listdir(tmp_path) == [] and "cancelled" in gui.summary
         press(gui, click, "start")
         press(gui, click, "okay")
@@ -310,7 +310,7 @@ def test_gui_control_session_starts_by_itself_after_a_delay(tmp_path, gui_env):
         time.sleep(1.5)
         assert gui.mode == "waiting" and os.listdir(tmp_path) == []   # not recording yet
         assert _wait(lambda: gui.mode == "session", timeout=10)        # starts with nobody touching it
-        assert _wait(lambda: gui.mode == "idle", timeout=60)
+        back_to_idle(gui, click, timeout=60)
         gui.running = False
 
     _run_gui(tmp_path, script, control_delay=("2", "3"))
@@ -334,7 +334,7 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
         assert _wait(lambda: gui.trace is not None and len(gui.trace) > 5 and gui.aim != 0, timeout=20)
         seen["aim"] = gui.aim
         seen["frac"] = gui.block_frac
-        assert _wait(lambda: gui.mode == "idle", timeout=60)  # session runs to completion
+        back_to_idle(gui, click, timeout=60)  # session runs to completion
         gui.running = False
 
     _run_gui(tmp_path, script)
@@ -344,6 +344,15 @@ def test_gui_intention_trace_display(tmp_path, gui_env):
     assert meta["config"]["feedback"] == "trace" and meta["status"] == "complete"
     rows = ledger_rows(tmp_path)
     assert len(rows) == 1 and rows[0]["feedback"] == "trace"
+
+
+def back_to_idle(gui, click, timeout=30):
+    """Wait for the start screen, tapping Okay on a session's summary screen on the way."""
+    assert _wait(lambda: gui.mode in ("summary", "idle"), timeout=timeout)
+    if gui.mode == "summary":
+        assert gui.summary_info["title"] and gui.summary_info["note"]
+        press(gui, click, "okay")
+    assert _wait(lambda: gui.mode == "idle")
 
 
 def press(gui, click, name, timeout=10):
@@ -359,3 +368,23 @@ def test_gui_close_display_is_idempotent(gui_env):
     g = SineGUI(fullscreen=False)
     g._close_display()
     g._close_display()  # the original bug: AttributeError on _closed
+
+
+def test_summary_gives_odds_against_chance():
+    from dualrng.summary import odds_text, session_summary
+    assert odds_text(0.133) == "7:1" and odds_text(0.05) == "19:1" and odds_text(0.0005) == "1,999:1"
+    base = {"session_type": "connection", "condition": "real", "status": "complete"}
+    info = session_summary({**base, "primary": {"statistic": 0.02, "p": 0.133}}, hits=4, active_blocks=6)
+    assert info["title"] == "Session complete"
+    assert info["lines"] == ["Your generators moved together more during CONNECT than during REST.",
+                             "Odds against chance of this occurring naturally are 7:1 (p = 0.13)"]
+    assert info["tally"].endswith("4 of 6")
+    assert info["note"] == "This session counts toward your results."
+    less = session_summary({**base, "primary": {"statistic": -0.02, "p": 0.8}})
+    assert "less during CONNECT" in less["lines"][0] and "more often than not" in less["lines"][1]
+    sham = session_summary({**base, "condition": "sham", "primary": {"statistic": 0.01, "p": 0.3}}, 0, 0)
+    assert sham["lines"][0].startswith("The generators") and not sham["tally"]
+    play = session_summary({**base, "play": True, "status": "stopped", "primary": None})
+    assert play["title"].endswith("stopped early") and "not counted" in play["note"]
+    assert play["lines"] == ["Not enough was recorded for a result."]
+    assert session_summary({**base, "primary": None})["note"] == "Nothing is added to your results."

@@ -23,7 +23,7 @@ class SineGUI:
     The GUI only draws and collects taps. A controller (see app.py) owns the
     session and sets the fields below each frame through tick():
 
-        mode         "idle" | "instructions" | "waiting" | "starting" | "session" | "finishing"
+        mode         "idle" | "instructions" | "waiting" | "starting" | "session" | "finishing" | "summary"
         cue          large text top-left (e.g. "AIM HIGH"), "" for none
         cue_center   "" (cue top-left over the feedback), "countdown" (cue alone in the
                      middle) or "rest" (cue alone in the middle, larger)
@@ -69,6 +69,7 @@ class SineGUI:
         self.minutes = 0              # session length, set by the controller
         self.delay_minutes = (0, 0)   # wait before a control session starts, set by the controller
         self.summary = ""
+        self.summary_info = None      # the finished session in plain words (see dualrng/summary.py)
 
         # Session display state (set by the controller)
         self.frames, self.frames_late, self.frame_ms_total, self.frame_ms_max = 0, 0, 0, 0
@@ -275,7 +276,7 @@ class SineGUI:
         self.screen.blit(surface, rect)
         return rect
 
-    def draw_tally_circles(self, colors, radius=10, spacing=10, y=20):
+    def draw_tally_circles(self, colors, radius=5, spacing=8, y=20):
         total = len(colors)
         if total == 0:
             return
@@ -381,6 +382,30 @@ class SineGUI:
                 y += 26
         self.buttons = {"back": self.draw_button("Back", (cx - 110, cy + 165)),
                         "okay": self.draw_button("Okay", (cx + 110, cy + 165), selected=True)}
+        return self.buttons
+
+    def draw_summary(self):
+        """What the finished session showed, in plain words. Okay returns to the start screen."""
+        self.screen.fill(self.theme.color("background"))
+        info = self.summary_info or {}
+        cx, cy = self.width // 2, self.height // 2
+        gray, white = self.theme.color("gray"), self.theme.color("white")
+        self.draw_text(info.get("title", ""), white, cx, cy - 185, align="center", font=self.big_font)
+        y = cy - 105
+        for sentence in info.get("lines", []):
+            for line in self.wrap(sentence, self.font, self.width - 100):
+                self.draw_text(line, white, cx, y, align="center")
+                y += 32
+            y += 14
+        if info.get("tally"):
+            self.draw_text(info["tally"], gray, cx, y + 4, align="center", font=self.small_font)
+            y += 30
+            if self.tally:
+                self.draw_tally_circles(self.tally, y=y + 4)
+                y += 26
+        if info.get("note"):
+            self.draw_text(info["note"], gray, cx, y + 8, align="center", font=self.small_font)
+        self.buttons = {"okay": self.draw_button("Okay", (cx, cy + 180), selected=True)}
         return self.buttons
 
     def draw_waiting(self):
@@ -503,6 +528,14 @@ class SineGUI:
                             if buttons["back"].collidepoint(event.pos):
                                 self.mode = "idle"
                                 break
+                elif self.mode == "summary":
+                    buttons = self.draw_summary()
+                    for event in pygame.event.get():
+                        if self._handle_common(event):
+                            continue
+                        if event.type == pygame.MOUSEBUTTONDOWN and buttons["okay"].collidepoint(event.pos):
+                            self.mode = "idle"
+                            break
                 elif self.mode == "waiting":
                     buttons = self.draw_waiting()
                     for event in pygame.event.get():

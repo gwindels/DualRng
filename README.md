@@ -61,6 +61,8 @@ If motion looks jerky on your screen, two options on `python app.py gui` are wor
 
 To start the GUI on the Pi's own screen from an SSH session, put `DISPLAY=:0` in front of the command: `DISPLAY=:0 python app.py gui`.
 
+**When a session ends,** a summary screen says in plain words what happened: which way the generators went, the odds against chance (for p = 0.13, about 7:1), and how many active blocks went the intended way. It describes one session only; the verdict belongs to the combined report. **Okay** returns to the start screen.
+
 A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wave that does not respond. It shows no cues and no feedback.
 
 #### Displays
