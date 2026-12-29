@@ -25,6 +25,8 @@ class SineGUI:
 
         mode         "idle" | "instructions" | "waiting" | "starting" | "session" | "finishing"
         cue          large text top-left (e.g. "AIM HIGH"), "" for none
+        cue_center   "" (cue top-left over the feedback), "countdown" (cue alone in the
+                     middle) or "rest" (cue alone in the middle, larger)
         display      "wave" or "trace"
         trace        cumulative deviation of the current block (trace display), or None
         aim          +1 (AIM HIGH), -1 (AIM LOW), 0 (no target)
@@ -46,6 +48,7 @@ class SineGUI:
         self.font = load_font(24)
         self.big_font = load_font(44)
         self.small_font = load_font(18)
+        self.rest_font = load_font(84)
         self.clock = pygame.time.Clock()
         self.fps = fps
         self.double_tap_ms = 300      # max gap between taps
@@ -70,6 +73,7 @@ class SineGUI:
         self.mode = "idle"
         self.cue = ""
         self.cue_dim = False
+        self.cue_center = ""
         self.progress = ""
         self.feedback_text = ""
         self.status = ""
@@ -138,6 +142,7 @@ class SineGUI:
         self.coherence = 0.0
         self.smoothed_coherence = 0.0
         self.cue = ""
+        self.cue_center = ""
         self.progress = ""
         self.feedback_text = ""
         self.status = ""
@@ -393,13 +398,20 @@ class SineGUI:
         t = time.time() - self.start_time
         alpha = 0.05
         self.smoothed_coherence = (1 - alpha) * self.smoothed_coherence + alpha * self.coherence
-        if self.display == "trace":
-            self.draw_trace()
-        else:
-            self.draw_wave(t * 2 * math.pi, self.smoothed_coherence)
         cue_color = self.theme.color("gray") if self.cue_dim else self.theme.color("highlight")
-        if self.cue:
-            self.draw_text(self.cue, cue_color, 14, 10, "topleft", font=self.big_font)
+        if self.cue_center:
+            # Rest and the countdowns have the screen to themselves: no line, no wave.
+            bg, _ = self.frame_colors(cue_color)
+            self.screen.fill(bg)
+            font = self.rest_font if self.cue_center == "rest" else self.big_font
+            self.draw_text(self.cue, cue_color, self.width // 2, self.height // 2, "center", font=font)
+        else:
+            if self.display == "trace":
+                self.draw_trace()
+            else:
+                self.draw_wave(t * 2 * math.pi, self.smoothed_coherence)
+            if self.cue:
+                self.draw_text(self.cue, cue_color, 14, 10, "topleft", font=self.big_font)
         self.draw_text(self.progress, self.theme.color("gray"), self.width - 10, 10, "topright")
         if self.feedback_text:
             self.draw_text(self.feedback_text, self.theme.color("gray"), self.width - 10, self.height - 10,

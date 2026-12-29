@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import secrets
 import signal
@@ -101,6 +102,21 @@ def short_summary(result: dict, session_dir: str) -> str:
 # ----------------------------------------------------------------------
 # GUI controller
 # ----------------------------------------------------------------------
+
+def gap_cue(st: dict) -> tuple:
+    """What the screen shows in the gap before a block: (text, where).
+
+    An active block gets a countdown that names it. Going into REST there is
+    nothing to get ready for, so REST shows right away; only at the very start
+    of a session does it get a countdown, so the screen never looks stuck.
+    """
+    n = max(1, math.ceil(st["until"]))
+    if st["label"] != "REST":
+        return f"{st['cue']} in {n}", "countdown"
+    if st["index"] == 0:
+        return f"STARTING: {n}", "countdown"
+    return st["cue"], "rest"
+
 
 class Controller:
     """Owns the session; the GUI calls tick() every frame and start/stop on taps."""
@@ -205,16 +221,16 @@ class Controller:
         if st["phase"] == "gap" and self._last_index is not None:
             self._close_block()
         g.progress = f"Block {idx + 1}/{n}"
-        g.trace, g.aim = None, 0
+        g.trace, g.aim, g.cue_center = None, 0, ""
         if sham:
             g.cue, g.cue_dim, g.feedback_text, g.coherence = "CONTROL", True, "", 0.0
         elif st["phase"] == "gap":
-            # Going into REST there is nothing to get ready for, so rest starts right away.
-            g.cue = st["cue"] if st["label"] == "REST" else f"GET READY: {st['cue']}"
+            g.cue, g.cue_center = gap_cue(st)
             g.cue_dim, g.feedback_text, g.coherence = True, "", 0.0
         else:
             self._last_index = idx
             g.cue, g.cue_dim = st["cue"], st["label"] == "REST"
+            g.cue_center = "rest" if st["label"] == "REST" else ""
             v = self._block_value(idx)
             raw = self.live.block_z(idx)
             g.feedback_text = "" if raw is None else f"z {raw:+.2f}"

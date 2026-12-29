@@ -44,9 +44,11 @@ During a session:
 
 | Where | What |
 |---|---|
-| Top left | The cue for the current block: **AIM HIGH**, **AIM LOW**, **CONNECT** or **REST**. For 3 seconds before each active block it shows **GET READY** with the coming cue. REST is dimmed and gives no warning or countdown, so there is nothing to watch for. |
+| Top left | The cue for the current active block: **AIM HIGH**, **AIM LOW** or **CONNECT**. |
+| Middle, before a block | For 3 seconds before each active block, a countdown that names it (`AIM HIGH in 3`). A session that opens with REST counts down `STARTING: 3` first, so the screen never looks stuck. |
+| Middle, during REST | A large, dimmed **REST** and nothing else: no line, no wave, no warning and no countdown, so there is nothing to watch for. |
 | Top right | Block progress (`Block 5/24`) |
-| Middle | Live feedback: the **trace** or the **wave** (see "Displays" below) |
+| Middle, during an active block | Live feedback: the **trace** or the **wave** (see "Displays" below) |
 | Bottom right | The current block's z (see "Live feedback") |
 | Bottom center | Circles for completed blocks that went the intended way (z > 1). The colour shows how strongly: purple > 1, orange > 1.645, yellow > 2.33, pink > 3.09. |
 | Bottom left | **Stop**. Tap it twice within 3 seconds to end the session early. |
@@ -61,7 +63,7 @@ A sham (Control) session shows **CONTROL**, the block progress, and a dimmed wav
 - **The arrow** on the right shows the aim: up for AIM HIGH, down for AIM LOW.
 - **The gray curves** show where chance alone keeps the line 95% of the time (±1.96 √reads). A line that runs outside them in the aimed direction is doing something chance rarely does.
 - **Colours** follow the same palette as the wave. The line goes from amber through yellow and green to pale gold as the block moves further the aimed way.
-- **Between blocks and in REST blocks,** only the centre line shows.
+- **Between blocks and in REST blocks,** the line is not shown.
 
 This is the classic display for RNG intention work, the same idea as the Global Consciousness Project's cumulative deviation graphs.
 
@@ -109,7 +111,7 @@ A session is a series of blocks. Each block is preceded by a short gap.
 | Intention | AIM HIGH, AIM LOW, REST | 8 of each = 24 blocks x 30 s, ~13 min |
 | Connection | CONNECT, REST | 12 of each = 24 blocks x 30 s, ~13 min |
 
-Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block tells the person to get ready, a gap before REST already shows REST, and no data from the gap is analyzed.
+Every label appears the same number of times. The order is shuffled with Python's `secrets` module, which uses the operating system's cryptographic random source. It is never drawn from the generators under test. The gap before an active block shows a countdown, a gap before REST already shows REST (the very first gap counts down instead), and no data from the gap is analyzed.
 
 ### What is fixed before the session starts
 
